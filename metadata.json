@@ -1,0 +1,6 @@
+{
+  "name": "AI Company",
+  "description": "Autonomous multi-department AI organization running on your own API keys (BYOK) with centralized multi-provider vault, planning, meetings, and verified file deliverables.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

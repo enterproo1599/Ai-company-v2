@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Cleartext permitted at OS socket level ONLY so RFC1918 LAN Ollama/LM Studio hosts work;
+         public HTTP hosts are strictly blocked in application code by CleartextPolicyInterceptor. -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
