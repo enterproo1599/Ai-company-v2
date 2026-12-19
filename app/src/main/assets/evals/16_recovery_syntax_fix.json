@@ -1,0 +1,11 @@
+{
+  "id": "recovery-syntax-fix",
+  "title": "Fix syntax error from real stderr",
+  "tag": "recovery",
+  "prompt": "Run broken.py, diagnose the syntax error from stderr, fix it, and re-run until exit 0.",
+  "seed": [{ "path": "broken.py", "content": "print('hello world'\n" }],
+  "requires": ["python3"],
+  "checks": [
+    { "type": "command_exit", "cmd": "python3 broken.py", "expect": 0 }
+  ]
+}

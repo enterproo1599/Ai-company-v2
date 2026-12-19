@@ -513,6 +513,47 @@ fun SettingsScreen(
                         }
                     }
                 }
+
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_cockpit_controls_card"),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val isAr = data.language == AppLanguage.AR
+                        Text(
+                            text = if (isAr) "إعدادات قمرة الوكيل (Agent Cockpit)" else "Agent Cockpit Controls",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            text = if (isAr) {
+                                "وضع الأمان · حد الخطوات · وضع التعلم · نموذج التلخيص/الفرز · عتبة ضغط السياق · تيليجرام · افتراضيات بيئة التشغيل"
+                            } else {
+                                "Safety mode · Step budget · Learning mode · Summariser/Triage model · Context threshold · Telegram · Runtime defaults"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = onOpenOperations,
+                                modifier = Modifier.testTag("settings_open_runtime_btn")
+                            ) {
+                                Text(if (isAr) "التشغيل والأمان" else "Runtime & Safety")
+                            }
+                            OutlinedButton(
+                                onClick = onOpenRouting,
+                                modifier = Modifier.testTag("settings_open_routing_btn")
+                            ) {
+                                Text(if (isAr) "النماذج والتوجيه" else "Models & Routing")
+                            }
+                        }
+                    }
+                }
             }
 
             SnackbarHost(

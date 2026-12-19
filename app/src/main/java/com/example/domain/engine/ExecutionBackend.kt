@@ -7,22 +7,29 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
 import android.os.Bundle
+import android.util.Base64
 import androidx.core.content.ContextCompat
+import com.example.data.security.ProviderUrlValidator
+import com.example.data.security.UrlValidationStatus
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
+import java.net.URLEncoder
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -52,6 +59,43 @@ data class JobChunk(
     val exitCode: Int? = null
 )
 
+@Serializable
+data class RemoteFileEntry(
+    val name: String,
+    val path: String,
+    val isDir: Boolean = false,
+    val size: Long = 0L,
+    val mtime: Long = 0L
+)
+
+@Serializable
+data class RemoteFileContent(
+    val path: String,
+    val size: Long,
+    val sha256: String,
+    val bytes: ByteArray
+)
+
+@Serializable
+data class RemoteFsPutResult(
+    val ok: Boolean,
+    val path: String,
+    val size: Long,
+    val sha256: String
+)
+
+enum class RuntimeBackendMode(val settingValue: String) {
+    AUTO("AUTO"),
+    LOCAL_TERMUX("LOCAL_TERMUX"),
+    REMOTE_RUNNER("REMOTE_RUNNER"),
+    SANDBOX("SANDBOX");
+
+    companion object {
+        fun fromSetting(raw: String?): RuntimeBackendMode =
+            entries.firstOrNull { it.settingValue.equals(raw?.trim(), ignoreCase = true) } ?: AUTO
+    }
+}
+
 interface ExecutionBackend {
     val backendName: String
     val capabilitiesNote: String
@@ -62,22 +106,32 @@ interface ExecutionBackend {
     suspend fun killJob(handle: JobHandle): Result<Boolean>
 }
 
+interface SidecarLogAndFsCapable {
+    suspend fun fetchLogs(lines: Int = 100): Result<List<String>>
+    suspend fun listRemoteFiles(relPath: String = ".", recursive: Boolean = false): Result<List<RemoteFileEntry>>
+    suspend fun readRemoteFile(relPath: String): Result<RemoteFileContent>
+    suspend fun writeRemoteFile(relPath: String, bytes: ByteArray): Result<RemoteFsPutResult>
+}
+
 /**
  * Primary backend: local Termux HTTP sidecar (termux_agent_server.py) on 127.0.0.1:8643.
  */
-class TermuxHttpSidecarBackend(
+open class TermuxHttpSidecarBackend(
     private val httpClient: OkHttpClient,
-    private val baseUrlProvider: suspend () -> String = { "http://127.0.0.1:8643" },
-    private val bearerTokenProvider: suspend () -> String? = { null }
-) : ExecutionBackend {
-    override val backendName = "termux_http_sidecar"
-    override val capabilitiesNote = "Full Termux environment (python, node, git, bash, background jobs, real exit codes)."
-    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+    protected val baseUrlProvider: suspend () -> String = { "http://127.0.0.1:8643" },
+    protected val bearerTokenProvider: suspend () -> String? = { null },
+    override val backendName: String = "termux_http_sidecar",
+    override val capabilitiesNote: String = "Full Termux environment (python, node, git, bash, background jobs, real exit codes)."
+) : ExecutionBackend, SidecarLogAndFsCapable {
+    protected val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val mediaJson = "application/json; charset=utf-8".toMediaType()
+
+    protected open suspend fun validateEndpoint(baseUrl: String): String? = null
 
     override suspend fun healthCheck(): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val base = baseUrlProvider().trimEnd('/')
+            validateEndpoint(base)?.let { error(it) }
             val req = Request.Builder().url("$base/health").get().build()
             httpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) error("HTTP ${resp.code}")
@@ -91,6 +145,7 @@ class TermuxHttpSidecarBackend(
         val safeTimeout = timeoutS.coerceIn(1, 600)
         runCatching {
             val base = baseUrlProvider().trimEnd('/')
+            validateEndpoint(base)?.let { error(it) }
             val token = bearerTokenProvider()?.trim()
             val bodyJson = JsonObject(
                 buildMap {
@@ -119,17 +174,18 @@ class TermuxHttpSidecarBackend(
                     stderr = (obj?.get("stderr") as? JsonPrimitive)?.content.orEmpty(),
                     durationMs = (obj?.get("duration_ms") as? JsonPrimitive)?.longOrNull ?: (System.currentTimeMillis() - t0),
                     backend = backendName,
-                    timedOut = (obj?.get("timed_out") as? JsonPrimitive)?.content == "true"
+                    timedOut = (obj?.get("timed_out") as? JsonPrimitive)?.booleanOrNull == true
                 )
             }
         }.getOrElse { ex ->
-            ExecResult(-1, "", "Termux sidecar unreachable: ${ex.message}", System.currentTimeMillis() - t0, backendName)
+            ExecResult(-1, "", "$backendName unreachable: ${ex.message}", System.currentTimeMillis() - t0, backendName)
         }
     }
 
     override suspend fun startJob(cmd: String, cwd: File?): Result<JobHandle> = withContext(Dispatchers.IO) {
         runCatching {
             val base = baseUrlProvider().trimEnd('/')
+            validateEndpoint(base)?.let { error(it) }
             val token = bearerTokenProvider()?.trim()
             val bodyJson = JsonObject(
                 buildMap {
@@ -152,6 +208,7 @@ class TermuxHttpSidecarBackend(
     override suspend fun readJob(handle: JobHandle, sinceOffset: Int): Result<JobChunk> = withContext(Dispatchers.IO) {
         runCatching {
             val base = baseUrlProvider().trimEnd('/')
+            validateEndpoint(base)?.let { error(it) }
             val token = bearerTokenProvider()?.trim()
             val reqBuilder = Request.Builder().url("$base/jobs/${handle.jobId}?since=${sinceOffset.coerceAtLeast(0)}").get()
             if (!token.isNullOrEmpty()) reqBuilder.header("Authorization", "Bearer $token")
@@ -163,7 +220,7 @@ class TermuxHttpSidecarBackend(
                     jobId = handle.jobId,
                     chunk = (obj?.get("chunk") as? JsonPrimitive)?.content.orEmpty(),
                     nextOffset = (obj?.get("next_offset") as? JsonPrimitive)?.intOrNull ?: sinceOffset,
-                    done = (obj?.get("done") as? JsonPrimitive)?.content == "true",
+                    done = (obj?.get("done") as? JsonPrimitive)?.booleanOrNull == true,
                     exitCode = (obj?.get("exit_code") as? JsonPrimitive)?.intOrNull
                 )
             }
@@ -173,11 +230,145 @@ class TermuxHttpSidecarBackend(
     override suspend fun killJob(handle: JobHandle): Result<Boolean> = withContext(Dispatchers.IO) {
         runCatching {
             val base = baseUrlProvider().trimEnd('/')
+            validateEndpoint(base)?.let { error(it) }
             val token = bearerTokenProvider()?.trim()
             val reqBuilder = Request.Builder().url("$base/jobs/${handle.jobId}").delete()
             if (!token.isNullOrEmpty()) reqBuilder.header("Authorization", "Bearer $token")
             httpClient.newCall(reqBuilder.build()).execute().use { resp -> resp.isSuccessful }
         }
+    }
+
+    override suspend fun fetchLogs(lines: Int): Result<List<String>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val base = baseUrlProvider().trimEnd('/')
+            validateEndpoint(base)?.let { error(it) }
+            val token = bearerTokenProvider()?.trim()
+            val reqBuilder = Request.Builder().url("$base/logs?lines=${lines.coerceIn(1, 500)}").get()
+            if (!token.isNullOrEmpty()) reqBuilder.header("Authorization", "Bearer $token")
+            httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) error("Sidecar HTTP ${resp.code}: $raw")
+                val obj = json.parseToJsonElement(raw) as? JsonObject
+                val arr = obj?.get("lines") as? JsonArray ?: JsonArray(emptyList())
+                arr.mapNotNull { (it as? JsonPrimitive)?.content }
+            }
+        }
+    }
+
+    override suspend fun listRemoteFiles(relPath: String, recursive: Boolean): Result<List<RemoteFileEntry>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val base = baseUrlProvider().trimEnd('/')
+            validateEndpoint(base)?.let { error(it) }
+            val token = bearerTokenProvider()?.trim()
+            val enc = URLEncoder.encode(relPath, "UTF-8")
+            val reqBuilder = Request.Builder().url("$base/fs/ls?path=$enc&recursive=$recursive").get()
+            if (!token.isNullOrEmpty()) reqBuilder.header("Authorization", "Bearer $token")
+            httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) error("Sidecar HTTP ${resp.code}: $raw")
+                val obj = json.parseToJsonElement(raw) as? JsonObject
+                val arr = obj?.get("entries") as? JsonArray ?: JsonArray(emptyList())
+                arr.mapNotNull { el ->
+                    val o = el as? JsonObject ?: return@mapNotNull null
+                    RemoteFileEntry(
+                        name = (o["name"] as? JsonPrimitive)?.content.orEmpty(),
+                        path = (o["path"] as? JsonPrimitive)?.content.orEmpty(),
+                        isDir = (o["is_dir"] as? JsonPrimitive)?.booleanOrNull == true,
+                        size = (o["size"] as? JsonPrimitive)?.longOrNull ?: 0L,
+                        mtime = (o["mtime"] as? JsonPrimitive)?.longOrNull ?: 0L
+                    )
+                }
+            }
+        }
+    }
+
+    override suspend fun readRemoteFile(relPath: String): Result<RemoteFileContent> = withContext(Dispatchers.IO) {
+        runCatching {
+            val base = baseUrlProvider().trimEnd('/')
+            validateEndpoint(base)?.let { error(it) }
+            val token = bearerTokenProvider()?.trim()
+            val enc = URLEncoder.encode(relPath, "UTF-8")
+            val reqBuilder = Request.Builder().url("$base/fs/get?path=$enc").get()
+            if (!token.isNullOrEmpty()) reqBuilder.header("Authorization", "Bearer $token")
+            httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) error("Sidecar HTTP ${resp.code}: $raw")
+                val obj = json.parseToJsonElement(raw) as? JsonObject ?: error("Invalid JSON")
+                val b64 = (obj["content_b64"] as? JsonPrimitive)?.content.orEmpty()
+                RemoteFileContent(
+                    path = (obj["path"] as? JsonPrimitive)?.content ?: relPath,
+                    size = (obj["size"] as? JsonPrimitive)?.longOrNull ?: 0L,
+                    sha256 = (obj["sha256"] as? JsonPrimitive)?.content.orEmpty(),
+                    bytes = Base64.decode(b64, Base64.DEFAULT)
+                )
+            }
+        }
+    }
+
+    override suspend fun writeRemoteFile(relPath: String, bytes: ByteArray): Result<RemoteFsPutResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val base = baseUrlProvider().trimEnd('/')
+            validateEndpoint(base)?.let { error(it) }
+            val token = bearerTokenProvider()?.trim()
+            val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+            val bodyJson = JsonObject(
+                mapOf(
+                    "path" to JsonPrimitive(relPath),
+                    "content_b64" to JsonPrimitive(b64),
+                    "mkdirs" to JsonPrimitive(true)
+                )
+            ).toString()
+            val reqBuilder = Request.Builder().url("$base/fs/put").put(bodyJson.toRequestBody(mediaJson))
+            if (!token.isNullOrEmpty()) reqBuilder.header("Authorization", "Bearer $token")
+            httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) error("Sidecar HTTP ${resp.code}: $raw")
+                val obj = json.parseToJsonElement(raw) as? JsonObject ?: error("Invalid JSON")
+                RemoteFsPutResult(
+                    ok = (obj["ok"] as? JsonPrimitive)?.booleanOrNull == true,
+                    path = (obj["path"] as? JsonPrimitive)?.content ?: relPath,
+                    size = (obj["size"] as? JsonPrimitive)?.longOrNull ?: bytes.size.toLong(),
+                    sha256 = (obj["sha256"] as? JsonPrimitive)?.content.orEmpty()
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Remote runner backend (VPS/Docker/home PC, Phase E4).
+ * Enforces HTTPS for all public hosts; permits http:// strictly for localhost/LAN with an explicit warning.
+ */
+class RemoteSidecarBackend(
+    httpClient: OkHttpClient,
+    baseUrlProvider: suspend () -> String,
+    bearerTokenProvider: suspend () -> String? = { null },
+    private val pinnedIpProvider: suspend () -> String? = { null }
+) : TermuxHttpSidecarBackend(
+    httpClient = httpClient,
+    baseUrlProvider = baseUrlProvider,
+    bearerTokenProvider = bearerTokenProvider,
+    backendName = "remote_sidecar",
+    capabilitiesNote = "Remote VPS/Docker/PC execution sidecar (HTTPS + bearer auth + workspace mirroring)."
+) {
+    override suspend fun validateEndpoint(baseUrl: String): String? {
+        if (baseUrl.isBlank()) return "Remote runner URL is not configured."
+        val status = ProviderUrlValidator.validateBaseUrl(baseUrl)
+        if (status == UrlValidationStatus.INVALID_URL) return "Invalid remote runner URL: '$baseUrl'."
+        if (status == UrlValidationStatus.PUBLIC_CLEARTEXT_BLOCKED) {
+            return "HTTPS required for non-LAN remote runner host '$baseUrl'."
+        }
+        val expectedIp = pinnedIpProvider()?.trim()?.takeIf { it.isNotEmpty() }
+        if (expectedIp != null) {
+            val host = baseUrl.toHttpUrlOrNull()?.host ?: return "Invalid URL host."
+            val resolved = runCatching {
+                java.net.InetAddress.getAllByName(host).map { it.hostAddress }
+            }.getOrDefault(emptyList())
+            if (expectedIp !in resolved && host != expectedIp) {
+                return "Remote runner IP pinning mismatch: expected $expectedIp, resolved $resolved."
+            }
+        }
+        return null
     }
 }
 
@@ -208,13 +399,13 @@ class TermuxCommandResultReceiver : BroadcastReceiver() {
 /**
  * Secondary backend: Termux RUN_COMMAND using mutable PendingIntent result correlation.
  */
-class TermuxPendingIntentBackend(
+open class TermuxPendingIntentBackend(
     private val context: Context
 ) : ExecutionBackend {
     override val backendName = "termux_pending_intent"
     override val capabilitiesNote = "Termux RUN_COMMAND intent with PendingIntent result correlation. Requires Termux permission + allow-external-apps=true."
 
-    override suspend fun healthCheck(): Result<String> = runCatching {
+    open override suspend fun healthCheck(): Result<String> = runCatching {
         val pm = context.packageManager
         val installed = runCatching { pm.getPackageInfo("com.termux", 0) }.isSuccess
         if (!installed) error("Termux (com.termux) is not installed.")
@@ -224,7 +415,7 @@ class TermuxPendingIntentBackend(
         "Termux installed and RUN_COMMAND permission granted."
     }
 
-    override suspend fun exec(cmd: String, cwd: File?, timeoutS: Int): ExecResult = withContext(Dispatchers.IO) {
+    open override suspend fun exec(cmd: String, cwd: File?, timeoutS: Int): ExecResult = withContext(Dispatchers.IO) {
         val t0 = System.currentTimeMillis()
         val reqId = UUID.randomUUID().toString()
         val deferred = CompletableDeferred<ExecResult>()
@@ -292,7 +483,7 @@ class InternalSandboxBackend(
     private val defaultWorkDir: File? = null
 ) : ExecutionBackend {
     override val backendName = "internal_sandbox"
-    override val capabilitiesNote = "Android app sandbox shell only (NO python, NO node, NO git). Set up Termux HTTP sidecar for full runtime."
+    override val capabilitiesNote = "Android app sandbox shell only (NO python, NO node, NO git). Set up Termux HTTP sidecar or Remote Runner for full runtime."
 
     override suspend fun healthCheck(): Result<String> = Result.success(capabilitiesNote)
 
@@ -340,24 +531,48 @@ class InternalSandboxBackend(
     }
 
     override suspend fun startJob(cmd: String, cwd: File?): Result<JobHandle> =
-        Result.failure(UnsupportedOperationException("Background jobs require Termux HTTP sidecar ($capabilitiesNote)"))
+        Result.failure(UnsupportedOperationException("Background jobs require Termux or Remote HTTP sidecar ($capabilitiesNote)"))
     override suspend fun readJob(handle: JobHandle, sinceOffset: Int): Result<JobChunk> =
-        Result.failure(UnsupportedOperationException("Background jobs require Termux HTTP sidecar."))
+        Result.failure(UnsupportedOperationException("Background jobs require Termux or Remote HTTP sidecar."))
     override suspend fun killJob(handle: JobHandle): Result<Boolean> =
-        Result.failure(UnsupportedOperationException("Background jobs require Termux HTTP sidecar."))
+        Result.failure(UnsupportedOperationException("Background jobs require Termux or Remote HTTP sidecar."))
 }
 
 /**
- * Selects the best reachable backend in order: Termux HTTP sidecar -> Termux PendingIntent -> InternalSandbox.
+ * Selects the best reachable backend in order or per project mode:
+ * RemoteSidecar -> Termux HTTP sidecar -> Termux PendingIntent -> InternalSandbox.
  */
 class ExecutionBackendRouter(
     private val sidecar: TermuxHttpSidecarBackend?,
     private val pendingIntentBackend: TermuxPendingIntentBackend?,
-    private val sandbox: InternalSandboxBackend
+    private val sandbox: InternalSandboxBackend,
+    private val remoteSidecar: RemoteSidecarBackend? = null,
+    private val projectModeProvider: suspend (String?) -> RuntimeBackendMode = { RuntimeBackendMode.AUTO }
 ) {
-    suspend fun activeBackend(): ExecutionBackend {
-        if (sidecar != null && sidecar.healthCheck().isSuccess) return sidecar
-        if (pendingIntentBackend != null && pendingIntentBackend.healthCheck().isSuccess) return pendingIntentBackend
-        return sandbox
+    suspend fun selectedMode(projectId: String? = null): RuntimeBackendMode = projectModeProvider(projectId)
+
+    suspend fun activeBackend(projectId: String? = null): ExecutionBackend {
+        return when (selectedMode(projectId)) {
+            RuntimeBackendMode.SANDBOX -> sandbox
+            RuntimeBackendMode.REMOTE_RUNNER -> {
+                if (remoteSidecar != null && remoteSidecar.healthCheck().isSuccess) remoteSidecar else sandbox
+            }
+            RuntimeBackendMode.LOCAL_TERMUX -> {
+                if (sidecar != null && sidecar.healthCheck().isSuccess) return sidecar
+                if (pendingIntentBackend != null && pendingIntentBackend.healthCheck().isSuccess) return pendingIntentBackend
+                sandbox
+            }
+            RuntimeBackendMode.AUTO -> {
+                if (sidecar != null && sidecar.healthCheck().isSuccess) return sidecar
+                if (remoteSidecar != null && remoteSidecar.healthCheck().isSuccess) return remoteSidecar
+                if (pendingIntentBackend != null && pendingIntentBackend.healthCheck().isSuccess) return pendingIntentBackend
+                sandbox
+            }
+        }
     }
+
+    fun getLocalSidecar(): TermuxHttpSidecarBackend? = sidecar
+    fun getRemoteSidecar(): RemoteSidecarBackend? = remoteSidecar
+    fun getPendingIntentBackend(): TermuxPendingIntentBackend? = pendingIntentBackend
+    fun getSandbox(): InternalSandboxBackend = sandbox
 }

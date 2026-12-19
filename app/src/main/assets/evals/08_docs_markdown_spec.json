@@ -1,0 +1,10 @@
+{
+  "id": "docs-create-markdown-spec",
+  "title": "Generate structured Markdown report",
+  "tag": "docs",
+  "prompt": "Write release_notes.md with headings Summary, Changes, and Verification summarizing v6.",
+  "checks": [
+    { "type": "file_exists", "path": "release_notes.md" },
+    { "type": "regex_in_file", "path": "release_notes.md", "pattern": "(?i)Verification" }
+  ]
+}

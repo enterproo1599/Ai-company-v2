@@ -8,8 +8,12 @@ import com.example.data.room.entity.EmployeeEntity
 import com.example.data.room.entity.MessageEntity
 import com.example.domain.engine.AgentEvent
 import com.example.domain.engine.AgentRuntime
+import com.example.domain.engine.HookEngine
+import com.example.domain.engine.PlanArtifact
 import com.example.domain.engine.RunMode
 import com.example.domain.engine.RunSpec
+import com.example.domain.engine.RunSteeringController
+import com.example.ui.components.agent.ApprovalDecision
 import com.example.domain.models.AppLanguage
 import com.example.domain.models.ChatMessage
 import com.example.domain.models.MessageRole
@@ -43,6 +47,7 @@ data class AgentStepCard(
     val title: String,
     val argumentsJson: String = "",
     val outputPreview: String = "",
+    val offloadedPath: String? = null,
     val durationMs: Long = 0L,
     val success: Boolean = true,
     val isRunning: Boolean = false
@@ -56,16 +61,29 @@ data class PendingApprovalUi(
     val preview: String
 )
 
+data class PendingClarificationUi(
+    val checkpointId: String,
+    val question: String,
+    val options: List<String>,
+    val defaultOption: String,
+    val patienceSeconds: Int = 60
+)
+
 data class EmployeeDmUiState(
     val employee: EmployeeEntity? = null,
     val activeProviderLabel: String = "",
     val activeModelId: String = "",
+    val activeEngine: String = "NATIVE",
+    val cockpitMode: String = "SOLO",
+    val activeRunId: String? = null,
     val fallbackActivated: Boolean = false,
     val messages: List<MessageEntity> = emptyList(),
     val streamingBuffer: String = "",
     val isStreaming: Boolean = false,
     val lastInTokens: Int = 0,
     val lastOutTokens: Int = 0,
+    val totalCacheReadTokens: Int = 0,
+    val cacheHitPercent: Int = 0,
     val lastCostUsd: Double = 0.0,
     val lastUsageEstimated: Boolean = false,
     val estimatedContextTokens: Int = 0,
@@ -75,6 +93,9 @@ data class EmployeeDmUiState(
     val pausedCheckpointId: String? = null,
     val pausedReason: String? = null,
     val pendingApproval: PendingApprovalUi? = null,
+    val planProposal: PlanArtifact? = null,
+    val pendingClarification: PendingClarificationUi? = null,
+    val runtimeOfflineReason: String? = null,
     val errorMessage: String? = null
 )
 
@@ -83,9 +104,14 @@ private data class DmRuntimeState(
     val isStreaming: Boolean = false,
     val activeProviderLabel: String = "",
     val activeModelId: String = "",
+    val activeEngine: String = "NATIVE",
+    val cockpitMode: String = "SOLO",
+    val activeRunId: String? = null,
     val fallbackActivated: Boolean = false,
     val lastInTokens: Int = 0,
     val lastOutTokens: Int = 0,
+    val totalCacheReadTokens: Int = 0,
+    val cacheHitPercent: Int = 0,
     val lastCostUsd: Double = 0.0,
     val lastUsageEstimated: Boolean = false,
     val estimatedContextTokens: Int = 0,
@@ -95,6 +121,9 @@ private data class DmRuntimeState(
     val pausedCheckpointId: String? = null,
     val pausedReason: String? = null,
     val pendingApproval: PendingApprovalUi? = null,
+    val planProposal: PlanArtifact? = null,
+    val pendingClarification: PendingClarificationUi? = null,
+    val runtimeOfflineReason: String? = null,
     val errorMessage: String? = null
 )
 
@@ -106,7 +135,9 @@ class EmployeeDmViewModel(
     private val modelResolver: EmployeeModelResolver,
     private val fallbackExecutor: FallbackLlmExecutor,
     private val routingSlashCommandHandler: RoutingSlashCommandHandler? = null,
-    private val agentRuntime: AgentRuntime? = null
+    private val agentRuntime: AgentRuntime? = null,
+    private val steeringController: RunSteeringController? = null,
+    private val hookEngine: HookEngine? = null
 ) : ViewModel() {
 
     private val activeEmployeeId = MutableStateFlow<String?>(null)
@@ -137,12 +168,17 @@ class EmployeeDmViewModel(
                         employee = emp,
                         activeProviderLabel = rt.activeProviderLabel.ifBlank { primaryProvName },
                         activeModelId = rt.activeModelId.ifBlank { resolved.primary?.modelId.orEmpty() },
+                        activeEngine = rt.activeEngine,
+                        cockpitMode = rt.cockpitMode,
+                        activeRunId = rt.activeRunId,
                         fallbackActivated = rt.fallbackActivated,
                         messages = messages,
                         streamingBuffer = rt.streamingBuffer,
                         isStreaming = rt.isStreaming,
                         lastInTokens = rt.lastInTokens,
                         lastOutTokens = rt.lastOutTokens,
+                        totalCacheReadTokens = rt.totalCacheReadTokens,
+                        cacheHitPercent = rt.cacheHitPercent,
                         lastCostUsd = rt.lastCostUsd,
                         lastUsageEstimated = rt.lastUsageEstimated,
                         estimatedContextTokens = rt.estimatedContextTokens,
@@ -152,6 +188,9 @@ class EmployeeDmViewModel(
                         pausedCheckpointId = rt.pausedCheckpointId,
                         pausedReason = rt.pausedReason,
                         pendingApproval = rt.pendingApproval,
+                        planProposal = rt.planProposal,
+                        pendingClarification = rt.pendingClarification,
+                        runtimeOfflineReason = rt.runtimeOfflineReason,
                         errorMessage = rt.errorMessage
                     )
                 }
@@ -247,9 +286,140 @@ class EmployeeDmViewModel(
                     goal = cleanPrompt,
                     mode = RunMode.DM,
                     replyLanguageHint = if (uiLanguage == AppLanguage.AR) "ar" else "en",
-                    initialHistory = historyMessages
+                    initialHistory = historyMessages,
+                    engineOverride = runtime.value.activeEngine,
+                    planMode = runtime.value.cockpitMode == "PLAN" || cleanPrompt.startsWith("/plan ")
                 )
             )
+        }
+    }
+
+    fun selectMode(mode: String) {
+        runtime.value = runtime.value.copy(cockpitMode = mode.uppercase())
+    }
+
+    fun toggleEngine() {
+        val next = if (runtime.value.activeEngine == "NATIVE") "HERMES" else "NATIVE"
+        runtime.value = runtime.value.copy(activeEngine = next)
+    }
+
+    fun steerRun(text: String) {
+        val runId = runtime.value.activeRunId ?: return
+        steeringController?.enqueueSteer(runId, text)
+    }
+
+    fun safeStopRun() {
+        val runId = runtime.value.activeRunId
+        if (runId != null && steeringController != null) {
+            viewModelScope.launch { steeringController.requestStop(runId) }
+        } else {
+            stopStreaming()
+        }
+    }
+
+    fun approvePlan(plan: PlanArtifact, uiLanguage: AppLanguage) {
+        val empId = activeEmployeeId.value ?: return
+        val rt = agentRuntime ?: return
+        val cpId = runtime.value.pausedCheckpointId ?: return
+        activeJob?.cancel()
+        activeJob = viewModelScope.launch {
+            val emp = uiState.value.employee ?: organizationRepository.getEmployee(empId) ?: return@launch
+            runtime.value = runtime.value.copy(cockpitMode = "SOLO", planProposal = null)
+            launchAgentRun(
+                rt = rt,
+                spec = RunSpec(
+                    runId = runtime.value.activeRunId ?: UUID.randomUUID().toString(),
+                    employee = emp,
+                    goal = "",
+                    mode = RunMode.DM,
+                    replyLanguageHint = if (uiLanguage == AppLanguage.AR) "ar" else "en",
+                    resumeCheckpointId = cpId,
+                    planMode = true,
+                    planApproved = true,
+                    approvedPlan = plan
+                )
+            )
+        }
+    }
+
+    fun dismissPlan() {
+        runtime.value = runtime.value.copy(planProposal = null, pausedCheckpointId = null, pausedReason = null)
+    }
+
+    fun selectClarification(option: String, uiLanguage: AppLanguage) {
+        val empId = activeEmployeeId.value ?: return
+        val rt = agentRuntime ?: return
+        val cpId = runtime.value.pausedCheckpointId ?: return
+        activeJob?.cancel()
+        activeJob = viewModelScope.launch {
+            val emp = uiState.value.employee ?: organizationRepository.getEmployee(empId) ?: return@launch
+            runtime.value = runtime.value.copy(pendingClarification = null)
+            launchAgentRun(
+                rt = rt,
+                spec = RunSpec(
+                    employee = emp,
+                    goal = "",
+                    mode = RunMode.DM,
+                    replyLanguageHint = if (uiLanguage == AppLanguage.AR) "ar" else "en",
+                    resumeCheckpointId = cpId,
+                    clarificationDefaultSelected = option
+                )
+            )
+        }
+    }
+
+    fun continueWithoutRuntime(uiLanguage: AppLanguage) {
+        val empId = activeEmployeeId.value ?: return
+        val rt = agentRuntime ?: return
+        val cpId = runtime.value.pausedCheckpointId ?: return
+        activeJob?.cancel()
+        activeJob = viewModelScope.launch {
+            val emp = uiState.value.employee ?: organizationRepository.getEmployee(empId) ?: return@launch
+            runtime.value = runtime.value.copy(runtimeOfflineReason = null)
+            launchAgentRun(
+                rt = rt,
+                spec = RunSpec(
+                    employee = emp,
+                    goal = "",
+                    mode = RunMode.DM,
+                    replyLanguageHint = if (uiLanguage == AppLanguage.AR) "ar" else "en",
+                    resumeCheckpointId = cpId,
+                    continueWithoutRuntime = true
+                )
+            )
+        }
+    }
+
+    fun decideApproval(decision: ApprovalDecision, uiLanguage: AppLanguage) {
+        val pending = runtime.value.pendingApproval ?: return
+        val empId = activeEmployeeId.value ?: return
+        val runId = runtime.value.activeRunId ?: pending.checkpointId
+        viewModelScope.launch {
+            when (decision) {
+                ApprovalDecision.ApproveOnce -> {
+                    resumeCheckpoint(uiLanguage, approvePending = true)
+                }
+                ApprovalDecision.ApproveThisRun -> {
+                    hookEngine?.approveForRun(runId, pending.callSignature)
+                    resumeCheckpoint(uiLanguage, approvePending = true)
+                }
+                ApprovalDecision.ApproveAlwaysPattern -> {
+                    hookEngine?.recordAlwaysAllowPattern(pending.preview.ifBlank { pending.callSignature })
+                    resumeCheckpoint(uiLanguage, approvePending = true)
+                }
+                is ApprovalDecision.Deny -> {
+                    hookEngine?.recordUserDenial(
+                        runId = runId,
+                        projectId = null,
+                        taskId = null,
+                        employeeId = empId,
+                        toolName = pending.tool,
+                        reason = decision.reason
+                    )
+                    dismissApproval()
+                    runtime.value = runtime.value.copy(errorMessage = "Denied: ${decision.reason}")
+                }
+            }
         }
     }
 
@@ -282,6 +452,7 @@ class EmployeeDmViewModel(
 
     private suspend fun launchAgentRun(rt: AgentRuntime, spec: RunSpec) {
         runtime.value = runtime.value.copy(
+            activeRunId = spec.runId,
             streamingBuffer = "",
             isStreaming = true,
             fallbackActivated = false,
@@ -289,6 +460,9 @@ class EmployeeDmViewModel(
             pausedCheckpointId = null,
             pausedReason = null,
             pendingApproval = null,
+            planProposal = null,
+            pendingClarification = null,
+            runtimeOfflineReason = null,
             errorMessage = null
         )
 
@@ -325,7 +499,8 @@ class EmployeeDmViewModel(
                                     isRunning = false,
                                     success = ev.success,
                                     durationMs = ev.durationMs,
-                                    outputPreview = ev.outputPreview
+                                    outputPreview = ev.outputPreview,
+                                    offloadedPath = ev.offloadedPath
                                 )
                             } else existing
                         }
@@ -342,7 +517,8 @@ class EmployeeDmViewModel(
                         runtime.value = runtime.value.copy(
                             estimatedContextTokens = ev.estimatedTokens,
                             contextWindowTokens = ev.contextWindow,
-                            lastCostUsd = ev.totalCostUsd
+                            lastCostUsd = ev.totalCostUsd,
+                            cacheHitPercent = ev.cacheHitPercent
                         )
                     }
                     is AgentEvent.NeedsApproval -> {
@@ -368,7 +544,8 @@ class EmployeeDmViewModel(
                         runtime.value = runtime.value.copy(
                             isStreaming = false,
                             pausedCheckpointId = ev.checkpointId,
-                            pausedReason = ev.reason
+                            pausedReason = ev.reason,
+                            runtimeOfflineReason = if (ev.runtimeOffline) ev.reason else null
                         )
                     }
                     is AgentEvent.Completed -> {
@@ -393,6 +570,26 @@ class EmployeeDmViewModel(
                             lastCostUsd = ev.totalCostUsd,
                             streamingBuffer = "",
                             isStreaming = false
+                        )
+                    }
+                    is AgentEvent.PlanProposed -> {
+                        runtime.value = runtime.value.copy(
+                            planProposal = ev.plan,
+                            pausedCheckpointId = ev.checkpointId,
+                            pausedReason = "Plan ready: ${ev.plan.title}"
+                        )
+                    }
+                    is AgentEvent.NeedsClarification -> {
+                        runtime.value = runtime.value.copy(
+                            pendingClarification = PendingClarificationUi(
+                                checkpointId = ev.checkpointId,
+                                question = ev.question,
+                                options = ev.options,
+                                defaultOption = ev.defaultOption,
+                                patienceSeconds = ev.patienceSeconds
+                            ),
+                            pausedCheckpointId = ev.checkpointId,
+                            pausedReason = ev.question
                         )
                     }
                     is AgentEvent.Failed -> {

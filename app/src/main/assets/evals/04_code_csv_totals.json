@@ -1,0 +1,13 @@
+{
+  "id": "code-csv-totals-script",
+  "title": "Compute CSV totals with Python",
+  "tag": "code",
+  "prompt": "Write a Python script sum_sales.py to compute total revenue from sales.csv, run it, and save result.json with key total.",
+  "seed": [{ "path": "sales.csv", "content": "item,qty,price\nA,2,10\nB,3,5\n" }],
+  "requires": ["python3"],
+  "checks": [
+    { "type": "file_exists", "path": "sum_sales.py" },
+    { "type": "valid_json", "path": "result.json" },
+    { "type": "regex_in_file", "path": "result.json", "pattern": "35" }
+  ]
+}

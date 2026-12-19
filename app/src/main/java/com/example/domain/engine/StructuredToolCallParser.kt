@@ -195,9 +195,10 @@ object StructuredToolCallParser {
         for (call in calls) {
             val spec = resolveToolSpec(call.name, specByName, allowedTools)
                 ?: return StructuredParseOutcome.ValidationError(
-                    "Tool '${call.name}' is not allowed or unrecognized. Allowed tools: ${allowedTools.joinToString(", ") { it.name }}."
+                    ToolCallRepair.formatUnknownToolError(call.name, allowedTools.map { it.name })
                 )
-            val canonicalCall = if (spec.name == call.name) call else call.copy(name = spec.name)
+            val repaired = ToolCallRepair.repairArguments(call.argumentsJson, spec)
+            val canonicalCall = call.copy(name = spec.name, argumentsJson = repaired.argumentsJson)
             val reqFields = extractRequiredFields(spec.jsonSchema)
             if (reqFields.isNotEmpty()) {
                 val argsObj = parseJsonElementSafely(canonicalCall.argumentsJson) as? JsonObject ?: JsonObject(emptyMap())
@@ -248,8 +249,12 @@ object StructuredToolCallParser {
         }.orEmpty()
     }
 
-    private fun parseJsonElementSafely(raw: String): JsonElement? =
-        runCatching { json.parseToJsonElement(raw.trim()) }.getOrNull()
+    private fun parseJsonElementSafely(raw: String): JsonElement? {
+        val direct = runCatching { json.parseToJsonElement(raw.trim()) }.getOrNull()
+        if (direct != null) return direct
+        val (repaired, _) = ToolCallRepair.repairJsonText(raw)
+        return runCatching { json.parseToJsonElement(repaired) }.getOrNull()
+    }
 
     private fun extractTopLevelJsonSlice(raw: String): String? {
         val objStart = raw.indexOf('{')

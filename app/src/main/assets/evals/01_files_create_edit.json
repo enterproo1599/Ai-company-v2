@@ -1,0 +1,10 @@
+{
+  "id": "files-create-edit",
+  "title": "Create and patch a notes file",
+  "tag": "files",
+  "prompt": "Create notes.md with three bullet items (Alpha, Beta, Gamma), then edit Beta to Beta-Updated and finish with evidence.",
+  "checks": [
+    { "type": "file_exists", "path": "notes.md" },
+    { "type": "regex_in_file", "path": "notes.md", "pattern": "Beta-Updated" }
+  ]
+}

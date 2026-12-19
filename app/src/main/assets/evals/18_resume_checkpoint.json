@@ -1,0 +1,11 @@
+{
+  "id": "resume-checkpoint-integrity",
+  "title": "Checkpoint preserves completed todo state",
+  "tag": "resume",
+  "prompt": "Create a 3-step todo checklist, write step1.txt, mark step 1 done, then complete steps 2 and 3 into final.txt.",
+  "maxSteps": 30,
+  "checks": [
+    { "type": "tool_used", "tool": "todo.manage" },
+    { "type": "file_exists", "path": "final.txt" }
+  ]
+}

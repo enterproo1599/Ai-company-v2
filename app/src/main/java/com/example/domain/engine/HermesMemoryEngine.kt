@@ -18,7 +18,11 @@ import kotlinx.serialization.json.jsonPrimitive
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.ConcurrentHashMap
+
+fun interface SessionRecallSummariser {
+    suspend fun summarise(query: String, snippets: List<String>): String?
+}
 
 @Serializable
 data class CuratedStorePayload(
@@ -49,7 +53,7 @@ class HermesMemoryEngine(
 ) : HermesToolExtension {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
-    private val completedTasksCounter = AtomicInteger(0)
+    private val recallSummaryCache = ConcurrentHashMap<Int, String>()
 
     companion object {
         const val RULE_ID_MEMORY = "hermes_curated_memory"
@@ -59,6 +63,8 @@ class HermesMemoryEngine(
         const val MEMORY_CHAR_CAP = 2_200
         const val USER_CHAR_CAP = 1_400
         const val KEY_MEMORY_NUDGE_ENABLED = "hermes_memory_nudge"
+        const val KEY_SESSION_RECALL_ENABLED = "session_recall_enabled"
+        const val NUDGE_STATE_KEY_MEMORY = "hermes_memory_nudge_tasks"
         const val NUDGE_CADENCE_TASKS = 3
         const val ENTRY_DELIMITER = " § "
     }
@@ -185,7 +191,16 @@ class HermesMemoryEngine(
             }
         }
 
-        val count = completedTasksCounter.incrementAndGet()
+        val dao = database.v6Dao()
+        val prev = dao.getNudgeState(NUDGE_STATE_KEY_MEMORY)?.counter ?: 0
+        val count = prev + 1
+        dao.upsertNudgeState(
+            com.example.data.room.entity.NudgeStateEntity(
+                key = NUDGE_STATE_KEY_MEMORY,
+                counter = count,
+                lastAt = System.currentTimeMillis()
+            )
+        )
         if (count % NUDGE_CADENCE_TASKS != 0 && count > 1) return
 
         val lesson = "[${employee.departmentId}] ${taskTitle.take(60)}: ${summary.lineSequence().firstOrNull().orEmpty().take(120)}"
@@ -193,6 +208,103 @@ class HermesMemoryEngine(
         if (existingMem.joinToString(ENTRY_DELIMITER).length + lesson.length + 10 <= MEMORY_CHAR_CAP) {
             applyMutation("memory", "add", lesson, actorEmployeeId = employee.id)
         }
+    }
+
+    suspend fun indexSessionEntry(
+        runId: String,
+        kind: String, // MESSAGE | SUMMARY
+        title: String,
+        content: String,
+        createdAtMs: Long = System.currentTimeMillis()
+    ) {
+        if (content.isBlank()) return
+        val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).format(Date(createdAtMs))
+        runCatching {
+            database.v6Dao().insertSessionFts(
+                com.example.data.room.entity.SessionFtsEntity(
+                    runId = runId,
+                    kind = kind,
+                    title = title.take(120),
+                    content = content.take(4_000),
+                    createdAtIso = iso
+                )
+            )
+        }
+    }
+
+    suspend fun searchSessionRecall(
+        query: String,
+        limit: Int = 5,
+        summariser: SessionRecallSummariser? = null,
+        lowCostMode: Boolean = false
+    ): String {
+        val cleanQuery = sanitizeFtsQuery(query)
+        if (cleanQuery.isBlank()) return "Provide specific search terms for session.search."
+        val v6Hits = runCatching { database.v6Dao().searchSessionFts(cleanQuery, limit) }.getOrDefault(emptyList())
+        if (v6Hits.isEmpty()) return searchSessions(query, limit)
+
+        val snippets = v6Hits.map { "[${it.kind}] ${it.title} (${it.createdAtIso.take(10)}): ${it.content.replace("\n", " ").take(240)}" }
+        val cacheKey = "${query.trim().lowercase()}|${snippets.joinToString("|")}".hashCode()
+        val focusedSummary = recallSummaryCache[cacheKey] ?: if (summariser != null && !lowCostMode) {
+            val generated = runCatching { summariser.summarise(query, snippets) }.getOrNull()?.trim()
+            if (!generated.isNullOrBlank()) {
+                val capped = generated.split(Regex("\\s+")).take(150).joinToString(" ")
+                recallSummaryCache[cacheKey] = capped
+                capped
+            } else null
+        } else null
+
+        return buildString {
+            appendLine("Session recall for \"$query\" (${v6Hits.size} match(es)):")
+            if (!focusedSummary.isNullOrBlank()) {
+                appendLine("Summary: $focusedSummary")
+                appendLine()
+            }
+            snippets.forEach { appendLine("- $it") }
+        }.trim()
+    }
+
+    suspend fun buildRecallBlockIfStrongMatch(taskText: String, minHits: Int = 1): String {
+        if (database.storageDao().getSetting(KEY_SESSION_RECALL_ENABLED) == "false") return ""
+        val cleanQuery = sanitizeFtsQuery(taskText.take(140))
+        if (cleanQuery.isBlank()) return ""
+        val hits = runCatching { database.v6Dao().searchSessionFts(cleanQuery, 3) }.getOrDefault(emptyList())
+        if (hits.size < minHits) return ""
+        return hits.joinToString("\n") {
+            "- [${it.kind}] ${it.title}: ${it.content.replace("\n", " ").take(180)}"
+        }
+    }
+
+    suspend fun forgetAbout(needle: String): Int {
+        val clean = needle.trim()
+        if (clean.isBlank()) return 0
+        var removedCount = 0
+        for ((ruleId, ruleType, normTarget) in listOf(
+            Triple(RULE_ID_MEMORY, RULE_TYPE_MEMORY, "memory"),
+            Triple(RULE_ID_USER, RULE_TYPE_USER, "user")
+        )) {
+            val cur = readEntries(ruleId).toMutableList()
+            val before = cur.size
+            cur.removeAll { it.contains(clean, ignoreCase = true) }
+            val diff = before - cur.size
+            if (diff > 0) {
+                removedCount += diff
+                database.learningDao().upsertRule(
+                    LearnedAdaptationRuleEntity(
+                        id = ruleId,
+                        scopeKey = "workspace_default",
+                        ruleType = ruleType,
+                        ruleKey = normTarget,
+                        ruleValueJson = json.encodeToString(CuratedStorePayload(cur)),
+                        observationCount = cur.size,
+                        confidence = 0.95,
+                        enabled = true,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+            }
+        }
+        return removedCount
     }
 
     /**
@@ -294,8 +406,8 @@ class HermesMemoryEngine(
 
             RoleToolCatalog.SESSION_SEARCH -> {
                 val query = args.str("query")
-                val limit = args["limit"]?.jsonPrimitive?.intOrNull ?: 8
-                val summary = searchSessions(query, limit)
+                val limit = args["limit"]?.jsonPrimitive?.intOrNull ?: 5
+                val summary = searchSessionRecall(query, limit)
                 operationRecorder?.recordInstant(
                     category = "MEMORY",
                     projectId = projectId,

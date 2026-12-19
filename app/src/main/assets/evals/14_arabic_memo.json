@@ -1,0 +1,10 @@
+{
+  "id": "arabic-deliverable-file",
+  "title": "Create Arabic markdown memo",
+  "tag": "arabic",
+  "prompt": "أنشئ ملف memo_ar.md يحتوي على خطة عمل مختصرة من 3 خطوات باللغة العربية.",
+  "checks": [
+    { "type": "file_exists", "path": "memo_ar.md" },
+    { "type": "arabic_ratio", "minRatio": 0.25 }
+  ]
+}

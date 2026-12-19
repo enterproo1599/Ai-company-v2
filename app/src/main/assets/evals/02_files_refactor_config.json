@@ -1,0 +1,11 @@
+{
+  "id": "files-refactor-config",
+  "title": "Refactor JSON config keys",
+  "tag": "files",
+  "prompt": "Read config.json, rename timeout to timeout_sec keeping value 30, add retries: 3, and verify valid JSON.",
+  "seed": [{ "path": "config.json", "content": "{\"timeout\":30,\"mode\":\"auto\"}" }],
+  "checks": [
+    { "type": "valid_json", "path": "config.json" },
+    { "type": "regex_in_file", "path": "config.json", "pattern": "\"timeout_sec\"\\s*:\\s*30" }
+  ]
+}

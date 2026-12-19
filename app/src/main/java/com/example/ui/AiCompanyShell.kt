@@ -15,22 +15,21 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Apartment
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.compose.material.icons.filled.MonitorHeart
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.ViewKanban
 import androidx.compose.material.icons.outlined.Apartment
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.LibraryBooks
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.MonitorHeart
 import androidx.compose.material.icons.outlined.Route
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.ViewKanban
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -38,6 +37,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
@@ -105,12 +105,32 @@ import com.example.data.tools.SearchProviderKind
 import com.example.domain.models.RouteScopeKind
 import com.example.domain.models.RoutingProfile
 import com.example.domain.repository.PendingAttachment
+import com.example.domain.engine.PlanArtifact
+import com.example.domain.engine.RuntimeBackendMode
+import com.example.domain.eval.EvalRunRecord
+import com.example.domain.eval.ReliabilityBadge
+import com.example.domain.engine.TraceStepEntry
+import com.example.ui.components.agent.ActiveRunSummary
+import com.example.ui.components.agent.ApprovalDecision
+import com.example.ui.components.agent.MentionItem
+import com.example.ui.screens.AgentCockpitScreen
 import com.example.ui.screens.DeliveryScreen
+import com.example.ui.screens.HermesServersScreen
+import com.example.ui.screens.HermesServersUiState
+import com.example.ui.screens.LearningInboxScreen
+import com.example.ui.screens.LearningInboxUiState
+import com.example.ui.screens.LibraryHubScreen
+import com.example.ui.screens.QualityLabScreen
 import com.example.ui.screens.QuickRouteSwitcherSheet
 import com.example.ui.screens.RoutingBannerEvent
 import com.example.ui.screens.RoutingScreen
 import com.example.ui.screens.RoutingUiState
+import com.example.ui.screens.RunInspectorScreen
+import com.example.ui.screens.RuntimeHubScreen
+import com.example.ui.screens.RuntimeSetupScreen
+import com.example.ui.screens.RuntimeSetupUiState
 import com.example.ui.screens.TaskResultScreen
+import com.example.ui.screens.WorkHubScreen
 import com.example.ui.theme.LocalSemanticColors
 import com.example.ui.theme.rememberAppStrings
 import kotlinx.coroutines.flow.Flow
@@ -122,6 +142,52 @@ private data class NavTabItem(
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
     val testTag: String
+)
+
+data class CockpitExtras(
+    val onToggleHermesTrusted: (String, Boolean) -> Unit = { _, _ -> },
+    val onSelectDmMode: (String) -> Unit = {},
+    val onToggleDmEngine: () -> Unit = {},
+    val onSteerDmRun: (String) -> Unit = {},
+    val onSafeStopDmRun: () -> Unit = {},
+    val onDmApprovalDecision: (ApprovalDecision, AppLanguage) -> Unit = { _, _ -> },
+    val onApproveDmPlan: (PlanArtifact, AppLanguage) -> Unit = { _, _ -> },
+    val onDismissDmPlan: () -> Unit = {},
+    val onSelectDmClarification: (String, AppLanguage) -> Unit = { _, _ -> },
+    val onContinueWithoutRuntime: (AppLanguage) -> Unit = {},
+    val learningInboxState: LearningInboxUiState = LearningInboxUiState(),
+    val onLearningInboxFilterChange: (String) -> Unit = {},
+    val onToggleLearningMode: (Boolean) -> Unit = {},
+    val onToggleLowCostMode: (Boolean) -> Unit = {},
+    val onAcceptLearning: (String, String?) -> Unit = { _, _ -> },
+    val onRejectLearning: (String) -> Unit = {},
+    val onRollbackLearning: (String) -> Unit = {},
+    val onLearningForgetQueryChange: (String) -> Unit = {},
+    val onLearningForgetSubmit: () -> Unit = {},
+    val runtimeSetupState: RuntimeSetupUiState = RuntimeSetupUiState(),
+    val onRefreshRuntimeProbe: () -> Unit = {},
+    val onGenerateAndCopyRuntimeSetup: ((String) -> Unit) -> Unit = {},
+    val onStartRuntimePolling: () -> Unit = {},
+    val onStopRuntimePolling: () -> Unit = {},
+    val onRunRuntimeSmokeTest: () -> Unit = {},
+    val onSelectRuntimeMode: (RuntimeBackendMode) -> Unit = {},
+    val onSaveRemoteRunner: (String, String, String) -> Unit = { _, _, _ -> },
+    val onTestRemoteRunner: () -> Unit = {},
+    val onDismissResumableRun: (String) -> Unit = {},
+    val onRewindCheckpoint: (String, String) -> Unit = { _, _ -> },
+    val hermesServersState: HermesServersUiState = HermesServersUiState(),
+    val onSaveHermesServer: (String?, String, String, String) -> Unit = { _, _, _, _ -> },
+    val onTestHermesServer: (String) -> Unit = {},
+    val onToggleHermesServer: (String, Boolean) -> Unit = { _, _ -> },
+    val onDeleteHermesServer: (String) -> Unit = {},
+    val onExportHermesSkillsZip: () -> Unit = {},
+    val onImportHermesSkillsZip: (ByteArray) -> Unit = {},
+    val evalRecords: List<EvalRunRecord> = emptyList(),
+    val evalRunning: Boolean = false,
+    val onRunEvalSuite: () -> Unit = {},
+    val traceStepsByRunId: (String) -> List<TraceStepEntry> = { emptyList() },
+    val onCopyDebugBundle: (String) -> Unit = {},
+    val onRerunFromStep: (String, Int) -> Unit = { _, _ -> }
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -264,6 +330,9 @@ fun AiCompanyShell(
     onToggleAutomation: (String, Boolean) -> Unit = { _, _ -> },
     onRunAutomationNow: (String) -> Unit = {},
     onDeleteAutomation: (String) -> Unit = {},
+    onParseNlSchedule: (String) -> Unit = {},
+    onConfirmNlSchedule: () -> Unit = {},
+    onDismissNlSchedule: () -> Unit = {},
     termuxSetupCommands: String = "",
     onToggleHermesSetting: (String, Boolean) -> Unit = { _, _ -> },
     onMountPhoneFolder: (Uri, String?, Boolean) -> Unit = { _, _, _ -> },
@@ -285,13 +354,17 @@ fun AiCompanyShell(
     onTerminalInsertQuickCommand: (String) -> Unit = {},
     onTerminalEnableTermux: () -> Unit = {},
     onTerminalRunCommand: () -> Unit = {},
-    onTerminalClearHistory: () -> Unit = {}
+    onTerminalClearHistory: () -> Unit = {},
+    cockpitExtras: CockpitExtras = CockpitExtras()
 ) {
     val strings = rememberAppStrings(uiState.language)
     val semanticColors = LocalSemanticColors.current
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
     var showQuickRouteSheet by remember { mutableStateOf(false) }
+    var showActivitySheet by remember { mutableStateOf(false) }
+    var workInitialSegment by remember { mutableStateOf(0) }
+    var libraryInitialSegment by remember { mutableStateOf(0) }
 
     LaunchedEffect(routingEvents) {
         routingEvents.collect { ev ->
@@ -308,7 +381,9 @@ fun AiCompanyShell(
 
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
-    val isSubScreen = currentDestination?.hasRoute(AppDestination.Playground::class) == true ||
+    val isSettingsRoute = currentDestination?.hasRoute(AppDestination.Settings::class) == true
+    val isSubScreen = isSettingsRoute ||
+        currentDestination?.hasRoute(AppDestination.Playground::class) == true ||
         currentDestination?.hasRoute(AppDestination.DepartmentDetail::class) == true ||
         currentDestination?.hasRoute(AppDestination.EmployeeProfile::class) == true ||
         currentDestination?.hasRoute(AppDestination.EmployeeDm::class) == true ||
@@ -318,57 +393,48 @@ fun AiCompanyShell(
         currentDestination?.hasRoute(AppDestination.Routing::class) == true ||
         currentDestination?.hasRoute(AppDestination.Skills::class) == true ||
         currentDestination?.hasRoute(AppDestination.Automations::class) == true ||
-        currentDestination?.hasRoute(AppDestination.Terminal::class) == true
+        currentDestination?.hasRoute(AppDestination.Terminal::class) == true ||
+        currentDestination?.hasRoute(AppDestination.LearningInbox::class) == true ||
+        currentDestination?.hasRoute(AppDestination.RuntimeSetup::class) == true ||
+        currentDestination?.hasRoute(AppDestination.HermesServers::class) == true ||
+        currentDestination?.hasRoute(AppDestination.QualityLab::class) == true ||
+        currentDestination?.hasRoute(AppDestination.RunInspector::class) == true
 
     val tabs = listOf(
         NavTabItem(
-            destination = AppDestination.Command,
-            label = strings.tabCommand,
-            selectedIcon = Icons.Filled.Terminal,
-            unselectedIcon = Icons.Outlined.Terminal,
-            testTag = "nav_command"
+            destination = AppDestination.Agent,
+            label = strings.tabAgent,
+            selectedIcon = Icons.Filled.AutoAwesome,
+            unselectedIcon = Icons.Outlined.AutoAwesome,
+            testTag = "nav_agent"
         ),
         NavTabItem(
-            destination = AppDestination.Projects,
-            label = strings.tabProjects,
+            destination = AppDestination.Work,
+            label = strings.tabWork,
             selectedIcon = Icons.Filled.ViewKanban,
             unselectedIcon = Icons.Outlined.ViewKanban,
-            testTag = "nav_projects"
+            testTag = "nav_work"
         ),
         NavTabItem(
-            destination = AppDestination.Operations,
-            label = strings.tabOperations,
-            selectedIcon = Icons.Filled.MonitorHeart,
-            unselectedIcon = Icons.Outlined.MonitorHeart,
-            testTag = "nav_operations"
-        ),
-        NavTabItem(
-            destination = AppDestination.Company,
-            label = strings.tabCompany,
+            destination = AppDestination.Team,
+            label = strings.tabTeam,
             selectedIcon = Icons.Filled.Apartment,
             unselectedIcon = Icons.Outlined.Apartment,
-            testTag = "nav_company"
+            testTag = "nav_team"
         ),
         NavTabItem(
-            destination = AppDestination.Meetings,
-            label = strings.tabMeetings,
-            selectedIcon = Icons.Filled.Groups,
-            unselectedIcon = Icons.Outlined.Groups,
-            testTag = "nav_meetings"
+            destination = AppDestination.Library,
+            label = strings.tabLibrary,
+            selectedIcon = Icons.Filled.LibraryBooks,
+            unselectedIcon = Icons.Outlined.LibraryBooks,
+            testTag = "nav_library"
         ),
         NavTabItem(
-            destination = AppDestination.Files,
-            label = strings.tabFiles,
-            selectedIcon = Icons.Filled.FolderOpen,
-            unselectedIcon = Icons.Outlined.FolderOpen,
-            testTag = "nav_files"
-        ),
-        NavTabItem(
-            destination = AppDestination.Settings,
-            label = strings.tabSettings,
-            selectedIcon = Icons.Filled.Settings,
-            unselectedIcon = Icons.Outlined.Settings,
-            testTag = "nav_settings"
+            destination = AppDestination.Runtime,
+            label = strings.tabRuntime,
+            selectedIcon = Icons.Filled.MonitorHeart,
+            unselectedIcon = Icons.Outlined.MonitorHeart,
+            testTag = "nav_runtime"
         )
     )
 
@@ -390,7 +456,25 @@ fun AiCompanyShell(
             containerColor = MaterialTheme.colorScheme.background,
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             topBar = {
-                if (!isSubScreen) {
+                if (isSettingsRoute) {
+                    TopAppBar(
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.surface
+                        ),
+                        title = { Text(strings.tabSettings) },
+                        navigationIcon = {
+                            IconButton(
+                                onClick = { navController.popBackStack() },
+                                modifier = Modifier.testTag("settings_back_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                                    contentDescription = strings.closeBtn
+                                )
+                            }
+                        }
+                    )
+                } else if (!isSubScreen) {
                     TopAppBar(
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = MaterialTheme.colorScheme.surface
@@ -471,7 +555,7 @@ fun AiCompanyShell(
                                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.widthIn(max = 128.dp)
+                                        modifier = Modifier.widthIn(max = 112.dp)
                                     )
                                 }
                             }
@@ -509,6 +593,15 @@ fun AiCompanyShell(
                                         Icons.Outlined.DarkMode
                                     },
                                     contentDescription = strings.settingsThemeTitle
+                                )
+                            }
+                            IconButton(
+                                onClick = { navController.navigate(AppDestination.Settings) },
+                                modifier = Modifier.testTag("topbar_settings_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Settings,
+                                    contentDescription = strings.tabSettings
                                 )
                             }
                         }
@@ -588,62 +681,233 @@ fun AiCompanyShell(
                 Box(modifier = Modifier.weight(1f).fillMaxSize()) {
                     NavHost(
                         navController = navController,
-                        startDestination = AppDestination.Command
+                        startDestination = AppDestination.Agent
                     ) {
-                        composable<AppDestination.Command> {
-                            CommandScreen(
-                                strings = strings,
+                        composable<AppDestination.Agent> {
+                            val employeesList = (companyState as? ScreenUiState.Content)?.data?.employees.orEmpty()
+                            val activeModelLabel = dmState.activeModelId.substringAfterLast('/')
+                                .ifBlank {
+                                    routingState.liveSnapshot.defaultRoute?.modelId?.substringAfterLast('/')
+                                        ?: dashboardState.defaultModel.modelId?.substringAfterLast('/')
+                                        ?: strings.routingNoDefaultModel
+                                }
+                            val activeRunsList = buildList {
+                                if (dmState.isStreaming && dmState.activeRunId != null) {
+                                    add(
+                                        ActiveRunSummary(
+                                            runId = dmState.activeRunId,
+                                            title = dmState.employee?.name ?: strings.tabAgent,
+                                            status = dmState.activeEngine,
+                                            progress = 0.5f,
+                                            detail = "${dmState.steps.size} steps"
+                                        )
+                                    )
+                                }
+                            }
+                            val mentions = remember(employeesList, skillsState.allSkills) {
+                                buildList {
+                                    employeesList.take(8).forEach { emp ->
+                                        add(MentionItem(emp.id, "EMPLOYEE", emp.name, emp.name))
+                                    }
+                                    skillsState.allSkills.take(8).forEach { sk ->
+                                        add(MentionItem(sk.id, "SKILL", sk.name, sk.name))
+                                    }
+                                }
+                            }
+                            AgentCockpitScreen(
                                 language = uiState.language,
-                                state = commandState,
-                                events = commandEvents,
-                                onRetry = onRetryCommand,
-                                onSubmitRequest = onSubmitCommandRequest,
-                                onAnswerClarification = onAnswerClarification,
-                                onSubmitClarifications = onSubmitClarifications,
-                                onRunRouting = onRunCommandRouting,
-                                onSelectProject = onSelectCommandProject,
-                                onOpenApprovals = { projId ->
-                                    onSelectPlanProject(projId)
-                                    navigateToTab(AppDestination.Projects)
+                                dmState = dmState,
+                                employees = employeesList,
+                                activeModelLabel = activeModelLabel,
+                                activeEngine = dmState.activeEngine,
+                                cockpitMode = dmState.cockpitMode,
+                                activeRuns = activeRunsList,
+                                mentionItems = mentions,
+                                onSelectEmployee = onOpenEmployeeDm,
+                                onSelectMode = cockpitExtras.onSelectDmMode,
+                                onToggleEngine = cockpitExtras.onToggleDmEngine,
+                                onOpenModelSwitcher = { showQuickRouteSheet = true },
+                                onOpenActivitySheet = { showActivitySheet = true },
+                                onOpenRuntimeSetup = { navController.navigate(AppDestination.RuntimeSetup) },
+                                onOpenSettings = { navController.navigate(AppDestination.Settings) },
+                                onOpenSkills = { navController.navigate(AppDestination.Skills) },
+                                onOpenQualityLab = { navController.navigate(AppDestination.QualityLab) },
+                                onOpenProjectCommand = {
+                                    workInitialSegment = 0
+                                    navigateToTab(AppDestination.Work)
                                 },
-                                onRunDemoProject = { lang ->
-                                    onRunDemoProject(lang) { projId ->
-                                        onSelectPlanProject(projId)
-                                        navigateToTab(AppDestination.Projects)
+                                onSendMessage = { text -> onSendDmMessage(text, uiState.language) },
+                                onSteerRun = cockpitExtras.onSteerDmRun,
+                                onStopRun = cockpitExtras.onSafeStopDmRun,
+                                onApprovalDecision = { dec -> cockpitExtras.onDmApprovalDecision(dec, uiState.language) },
+                                onApprovePlan = { plan -> cockpitExtras.onApproveDmPlan(plan, uiState.language) },
+                                onDismissPlan = cockpitExtras.onDismissDmPlan,
+                                onSelectClarification = { opt -> cockpitExtras.onSelectDmClarification(opt, uiState.language) },
+                                onResumeCheckpoint = { onResumeDmCheckpoint(uiState.language, true) },
+                                onDismissCheckpoint = onDismissDmApproval,
+                                onContinueWithoutRuntime = { cockpitExtras.onContinueWithoutRuntime(uiState.language) },
+                                onOpenTerminal = { _ -> navController.navigate(AppDestination.Terminal) }
+                            )
+                        }
+                        composable<AppDestination.Work> {
+                            WorkHubScreen(
+                                language = uiState.language,
+                                initialSegment = workInitialSegment,
+                                projectsContent = {
+                                    ProjectsTabScreen(
+                                        strings = strings,
+                                        language = uiState.language,
+                                        state = planReviewState,
+                                        events = planReviewEvents,
+                                        onRetry = onRetryPlanReview,
+                                        onSelectProject = onSelectPlanProject,
+                                        onGeneratePlan = onGeneratePlan,
+                                        onLockPlan = onLockPlan,
+                                        onRejectPlan = onRejectPlan,
+                                        onToggleAutoApprove = onToggleAutoApprove,
+                                        onUpdateTask = onUpdateTask,
+                                        onReorderTask = onReorderTask,
+                                        onSubmitChangeRequest = onSubmitChangeRequest,
+                                        onDecideChangeRequest = onDecideChangeRequest,
+                                        onStartExecution = onStartExecution,
+                                        onPauseExecution = onPauseExecution,
+                                        onResumeExecution = onResumeExecution,
+                                        onStopExecution = onStopExecution,
+                                        onUnblockTask = onUnblockTask,
+                                        onOpenTaskResult = { projectId, taskId ->
+                                            navController.navigate(AppDestination.TaskResult(projectId, taskId))
+                                        },
+                                        onOpenDelivery = { projectId ->
+                                            navController.navigate(AppDestination.Delivery(projectId))
+                                        },
+                                        onRunFinalQa = onRunFinalQa,
+                                        onApproveBudget = onApproveBudget
+                                    )
+                                },
+                                meetingsContent = {
+                                    MeetingsScreen(
+                                        strings = strings,
+                                        language = uiState.language,
+                                        uiState = meetingsState,
+                                        events = meetingsEvents,
+                                        onSelectMeeting = onSelectMeeting,
+                                        onSelectDepartment = onSelectChannelDepartment,
+                                        onStartMeeting = onStartMeeting,
+                                        onInterjectInMeeting = onInterjectInMeeting,
+                                        onConvertActionItems = onConvertMeetingActionItems,
+                                        onSendChannelMessage = onSendChannelMessage,
+                                        onOpenDm = { empId ->
+                                            onOpenEmployeeDm(empId)
+                                            navController.navigate(AppDestination.EmployeeDm(empId))
+                                        }
+                                    )
+                                },
+                                filesContent = {
+                                    if (filesViewModel != null) {
+                                        FilesScreen(strings = strings, viewModel = filesViewModel)
+                                    } else {
+                                        com.example.ui.components.StateScaffold(
+                                            state = ScreenUiState.Empty(
+                                                title = strings.filesEmptyTitle,
+                                                subtitle = strings.filesEmptySubtitle
+                                            ),
+                                            emptyIcon = Icons.Outlined.FolderOpen,
+                                            loadingLabel = strings.loadingLabel,
+                                            errorTitle = strings.errorDefaultTitle,
+                                            retryLabel = strings.retryLabel,
+                                            onRetry = {},
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(16.dp)
+                                                .testTag("screen_files")
+                                        ) {}
                                     }
                                 }
                             )
                         }
-                        composable<AppDestination.Projects> {
-                            ProjectsTabScreen(
+                        composable<AppDestination.Team> {
+                            CompanyScreen(
                                 strings = strings,
                                 language = uiState.language,
-                                state = planReviewState,
-                                events = planReviewEvents,
-                                onRetry = onRetryPlanReview,
-                                onSelectProject = onSelectPlanProject,
-                                onGeneratePlan = onGeneratePlan,
-                                onLockPlan = onLockPlan,
-                                onRejectPlan = onRejectPlan,
-                                onToggleAutoApprove = onToggleAutoApprove,
-                                onUpdateTask = onUpdateTask,
-                                onReorderTask = onReorderTask,
-                                onSubmitChangeRequest = onSubmitChangeRequest,
-                                onDecideChangeRequest = onDecideChangeRequest,
-                                onStartExecution = onStartExecution,
-                                onPauseExecution = onPauseExecution,
-                                onResumeExecution = onResumeExecution,
-                                onStopExecution = onStopExecution,
-                                onUnblockTask = onUnblockTask,
-                                onOpenTaskResult = { projectId, taskId ->
-                                    navController.navigate(AppDestination.TaskResult(projectId, taskId))
+                                state = companyState,
+                                events = companyEvents,
+                                onRetry = onRetryCompany,
+                                onOpenDepartment = { deptId ->
+                                    navController.navigate(AppDestination.DepartmentDetail(deptId))
                                 },
-                                onOpenDelivery = { projectId ->
-                                    navController.navigate(AppDestination.Delivery(projectId))
+                                onOpenEmployee = { empId ->
+                                    navController.navigate(AppDestination.EmployeeProfile(empId))
                                 },
-                                onRunFinalQa = onRunFinalQa,
-                                onApproveBudget = onApproveBudget
+                                onOpenDm = { empId ->
+                                    onOpenEmployeeDm(empId)
+                                    navController.navigate(AppDestination.EmployeeDm(empId))
+                                },
+                                onSaveEmployee = onSaveEmployee,
+                                onMergeDepartments = onMergeDepartments,
+                                onSaveHandbook = onSaveHandbook,
+                                onResetHandbook = onResetHandbook
                             )
+                        }
+                        composable<AppDestination.Library> {
+                            val pendingInboxCount = cockpitExtras.learningInboxState.items.count { it.entity.status == "PENDING" }
+                            LibraryHubScreen(
+                                language = uiState.language,
+                                pendingInboxCount = pendingInboxCount,
+                                initialSegment = libraryInitialSegment,
+                                onOpenSkills = { navController.navigate(AppDestination.Skills) },
+                                onOpenLearningInbox = { navController.navigate(AppDestination.LearningInbox) },
+                                onOpenSettingsRules = { navController.navigate(AppDestination.Settings) },
+                                onAddCuratedMemory = onAddCuratedMemory,
+                                filesContent = {
+                                    if (filesViewModel != null) {
+                                        FilesScreen(strings = strings, viewModel = filesViewModel)
+                                    } else {
+                                        com.example.ui.components.StateScaffold(
+                                            state = ScreenUiState.Empty(
+                                                title = strings.filesEmptyTitle,
+                                                subtitle = strings.filesEmptySubtitle
+                                            ),
+                                            emptyIcon = Icons.Outlined.FolderOpen,
+                                            loadingLabel = strings.loadingLabel,
+                                            errorTitle = strings.errorDefaultTitle,
+                                            retryLabel = strings.retryLabel,
+                                            onRetry = {},
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(16.dp)
+                                                .testTag("screen_files")
+                                        ) {}
+                                    }
+                                }
+                            )
+                        }
+                        composable<AppDestination.Runtime> {
+                            RuntimeHubScreen(
+                                language = uiState.language,
+                                runtimeFacts = cockpitExtras.runtimeSetupState.runtimeFacts,
+                                hermesServersCount = cockpitExtras.hermesServersState.servers.size,
+                                automationsCount = automationsState.automations.size,
+                                activeOperationsCount = operationsState.pendingApprovals.size,
+                                onOpenRuntimeSetup = { navController.navigate(AppDestination.RuntimeSetup) },
+                                onOpenHermesServers = { navController.navigate(AppDestination.HermesServers) },
+                                onOpenMcpSettings = { navController.navigate(AppDestination.Settings) },
+                                onOpenAutomations = { navController.navigate(AppDestination.Automations) },
+                                onOpenTelegramSettings = { navController.navigate(AppDestination.Settings) },
+                                onOpenTerminal = { navController.navigate(AppDestination.Terminal) },
+                                onOpenQualityLab = { navController.navigate(AppDestination.QualityLab) },
+                                onOpenActivity = { showActivitySheet = true },
+                                onOpenAuditLog = { navController.navigate(AppDestination.AuditLog) }
+                            )
+                        }
+                        // Legacy route redirects (Phase H1)
+                        composable<AppDestination.Command> {
+                            LaunchedEffect(Unit) { navigateToTab(AppDestination.Agent) }
+                        }
+                        composable<AppDestination.Projects> {
+                            LaunchedEffect(Unit) {
+                                workInitialSegment = 0
+                                navigateToTab(AppDestination.Work)
+                            }
                         }
                         composable<AppDestination.Delivery> { entry ->
                             val route = entry.toRoute<AppDestination.Delivery>()
@@ -686,27 +950,7 @@ fun AiCompanyShell(
                             )
                         }
                         composable<AppDestination.Company> {
-                            CompanyScreen(
-                                strings = strings,
-                                language = uiState.language,
-                                state = companyState,
-                                events = companyEvents,
-                                onRetry = onRetryCompany,
-                                onOpenDepartment = { deptId ->
-                                    navController.navigate(AppDestination.DepartmentDetail(deptId))
-                                },
-                                onOpenEmployee = { empId ->
-                                    navController.navigate(AppDestination.EmployeeProfile(empId))
-                                },
-                                onOpenDm = { empId ->
-                                    onOpenEmployeeDm(empId)
-                                    navController.navigate(AppDestination.EmployeeDm(empId))
-                                },
-                                onSaveEmployee = onSaveEmployee,
-                                onMergeDepartments = onMergeDepartments,
-                                onSaveHandbook = onSaveHandbook,
-                                onResetHandbook = onResetHandbook
-                            )
+                            LaunchedEffect(Unit) { navigateToTab(AppDestination.Team) }
                         }
                         composable<AppDestination.DepartmentDetail> { entry ->
                             val route = entry.toRoute<AppDestination.DepartmentDetail>()
@@ -744,7 +988,8 @@ fun AiCompanyShell(
                                 },
                                 onSetStatus = onSetEmployeeStatus,
                                 onMoveEmployee = onMoveEmployee,
-                                onSaveEmployee = onSaveEmployee
+                                onSaveEmployee = onSaveEmployee,
+                                onToggleHermesTrusted = cockpitExtras.onToggleHermesTrusted
                             )
                         }
                         composable<AppDestination.EmployeeDm> { entry ->
@@ -765,57 +1010,98 @@ fun AiCompanyShell(
                             )
                         }
                         composable<AppDestination.Meetings> {
-                            MeetingsScreen(
-                                strings = strings,
-                                language = uiState.language,
-                                uiState = meetingsState,
-                                events = meetingsEvents,
-                                onSelectMeeting = onSelectMeeting,
-                                onSelectDepartment = onSelectChannelDepartment,
-                                onStartMeeting = onStartMeeting,
-                                onInterjectInMeeting = onInterjectInMeeting,
-                                onConvertActionItems = onConvertMeetingActionItems,
-                                onSendChannelMessage = onSendChannelMessage,
-                                onOpenDm = { empId ->
-                                    onOpenEmployeeDm(empId)
-                                    navController.navigate(AppDestination.EmployeeDm(empId))
-                                }
-                            )
+                            LaunchedEffect(Unit) {
+                                workInitialSegment = 1
+                                navigateToTab(AppDestination.Work)
+                            }
                         }
                         composable<AppDestination.Files> {
-                            if (filesViewModel != null) {
-                                FilesScreen(strings = strings, viewModel = filesViewModel)
-                            } else {
-                                com.example.ui.components.StateScaffold(
-                                    state = ScreenUiState.Empty(
-                                        title = strings.filesEmptyTitle,
-                                        subtitle = strings.filesEmptySubtitle
-                                    ),
-                                    emptyIcon = Icons.Outlined.FolderOpen,
-                                    loadingLabel = strings.loadingLabel,
-                                    errorTitle = strings.errorDefaultTitle,
-                                    retryLabel = strings.retryLabel,
-                                    onRetry = {},
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(16.dp)
-                                        .testTag("screen_files")
-                                ) {}
+                            LaunchedEffect(Unit) {
+                                libraryInitialSegment = 2
+                                navigateToTab(AppDestination.Library)
                             }
                         }
                         composable<AppDestination.Operations> {
-                            com.example.ui.screens.OperationsScreen(
-                                strings = strings,
-                                uiState = operationsState,
-                                events = operationsEvents,
-                                onSelectCategory = onSelectOperationCategory,
-                                onSearchQueryChange = onOperationSearchChange,
-                                onDecideApproval = onDecideApproval,
-                                onClearLog = onClearOperationsLog,
-                                onOpenSkills = { navController.navigate(AppDestination.Skills) },
-                                onOpenAutomations = { navController.navigate(AppDestination.Automations) },
-                                onAddMemoryEntry = onAddCuratedMemory,
-                                onOpenTerminal = { navController.navigate(AppDestination.Terminal) }
+                            LaunchedEffect(Unit) { navigateToTab(AppDestination.Runtime) }
+                        }
+                        composable<AppDestination.LearningInbox> {
+                            LearningInboxScreen(
+                                state = cockpitExtras.learningInboxState,
+                                onBack = { navController.popBackStack() },
+                                onOpenRun = { runId -> navController.navigate(AppDestination.RunInspector(runId)) },
+                                onFilterChange = cockpitExtras.onLearningInboxFilterChange,
+                                onToggleLearningMode = cockpitExtras.onToggleLearningMode,
+                                onToggleLowCostMode = cockpitExtras.onToggleLowCostMode,
+                                onAccept = cockpitExtras.onAcceptLearning,
+                                onReject = cockpitExtras.onRejectLearning,
+                                onRollback = cockpitExtras.onRollbackLearning,
+                                onForgetQueryChange = cockpitExtras.onLearningForgetQueryChange,
+                                onForgetSubmit = cockpitExtras.onLearningForgetSubmit
+                            )
+                        }
+                        composable<AppDestination.RuntimeSetup> {
+                            RuntimeSetupScreen(
+                                state = cockpitExtras.runtimeSetupState,
+                                onBack = { navController.popBackStack() },
+                                onRefreshProbe = cockpitExtras.onRefreshRuntimeProbe,
+                                onGenerateAndCopySetup = cockpitExtras.onGenerateAndCopyRuntimeSetup,
+                                onStartHealthPolling = cockpitExtras.onStartRuntimePolling,
+                                onStopHealthPolling = cockpitExtras.onStopRuntimePolling,
+                                onRunSmokeTest = cockpitExtras.onRunRuntimeSmokeTest,
+                                onSelectMode = cockpitExtras.onSelectRuntimeMode,
+                                onSaveRemote = cockpitExtras.onSaveRemoteRunner,
+                                onTestRemote = cockpitExtras.onTestRemoteRunner,
+                                onResumeRun = { _ -> onResumeDmCheckpoint(uiState.language, false) },
+                                onDismissRun = cockpitExtras.onDismissResumableRun,
+                                onRewindCheckpoint = cockpitExtras.onRewindCheckpoint
+                            )
+                        }
+                        composable<AppDestination.HermesServers> {
+                            HermesServersScreen(
+                                state = cockpitExtras.hermesServersState,
+                                onBack = { navController.popBackStack() },
+                                onSaveServer = cockpitExtras.onSaveHermesServer,
+                                onTestServer = cockpitExtras.onTestHermesServer,
+                                onToggleEnabled = cockpitExtras.onToggleHermesServer,
+                                onDeleteServer = cockpitExtras.onDeleteHermesServer,
+                                onExportSkillsZip = cockpitExtras.onExportHermesSkillsZip,
+                                onImportSkillsZip = cockpitExtras.onImportHermesSkillsZip
+                            )
+                        }
+                        composable<AppDestination.QualityLab> {
+                            val activeModelLabel = routingState.liveSnapshot.defaultRoute?.modelId
+                                ?.substringAfterLast('/')
+                                ?: dashboardState.defaultModel.modelId?.substringAfterLast('/')
+                                ?: strings.routingNoDefaultModel
+                            val activeEval = cockpitExtras.evalRecords.filter { !it.skipped }
+                            val badge = when {
+                                activeEval.isEmpty() -> ReliabilityBadge.UNKNOWN
+                                activeEval.count { it.passed } * 100 / activeEval.size >= 85 -> ReliabilityBadge.GREEN
+                                activeEval.count { it.passed } * 100 / activeEval.size >= 60 -> ReliabilityBadge.YELLOW
+                                else -> ReliabilityBadge.RED
+                            }
+                            QualityLabScreen(
+                                modelLabel = activeModelLabel,
+                                badge = badge,
+                                estimatedMaxCostUsd = 0.05,
+                                budgetCapUsd = 0.25,
+                                isRunning = cockpitExtras.evalRunning,
+                                progressCompleted = cockpitExtras.evalRecords.size,
+                                progressTotal = maxOf(cockpitExtras.evalRecords.size, 8),
+                                records = cockpitExtras.evalRecords,
+                                onBack = { navController.popBackStack() },
+                                onRunSuite = cockpitExtras.onRunEvalSuite,
+                                onInspectRun = { runId -> navController.navigate(AppDestination.RunInspector(runId)) }
+                            )
+                        }
+                        composable<AppDestination.RunInspector> { entry ->
+                            val route = entry.toRoute<AppDestination.RunInspector>()
+                            RunInspectorScreen(
+                                runId = route.runId,
+                                steps = cockpitExtras.traceStepsByRunId(route.runId),
+                                onBack = { navController.popBackStack() },
+                                onCopyDebugBundle = { cockpitExtras.onCopyDebugBundle(route.runId) },
+                                onRerunFromStep = { step -> cockpitExtras.onRerunFromStep(route.runId, step) }
                             )
                         }
                         composable<AppDestination.Terminal> {
@@ -857,7 +1143,10 @@ fun AiCompanyShell(
                                 onToggleAutomation = onToggleAutomation,
                                 onRunNow = onRunAutomationNow,
                                 onDeleteAutomation = onDeleteAutomation,
-                                onBack = { navController.popBackStack() }
+                                onBack = { navController.popBackStack() },
+                                onParseNlSchedule = onParseNlSchedule,
+                                onConfirmNlSchedule = onConfirmNlSchedule,
+                                onDismissNlSchedule = onDismissNlSchedule
                             )
                         }
                         composable<AppDestination.Settings> {
@@ -895,7 +1184,7 @@ fun AiCompanyShell(
                                 onOpenRouting = { navController.navigate(AppDestination.Routing) },
                                 termuxSetupCommands = termuxSetupCommands,
                                 onToggleHermesSetting = onToggleHermesSetting,
-                                onOpenOperations = { navigateToTab(AppDestination.Operations) },
+                                onOpenOperations = { navigateToTab(AppDestination.Runtime) },
                                 onOpenSkills = { navController.navigate(AppDestination.Skills) },
                                 onOpenAutomations = { navController.navigate(AppDestination.Automations) },
                                 onMountPhoneFolder = onMountPhoneFolder,
@@ -977,6 +1266,37 @@ fun AiCompanyShell(
                 onUndo = onUndoRouteSwitch,
                 onOpenRoutingScreen = { navController.navigate(AppDestination.Routing) }
             )
+        }
+        if (showActivitySheet) {
+            ModalBottomSheet(
+                onDismissRequest = { showActivitySheet = false },
+                modifier = Modifier.testTag("activity_bottom_sheet")
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    com.example.ui.screens.OperationsScreen(
+                        strings = strings,
+                        uiState = operationsState,
+                        events = operationsEvents,
+                        onSelectCategory = onSelectOperationCategory,
+                        onSearchQueryChange = onOperationSearchChange,
+                        onDecideApproval = onDecideApproval,
+                        onClearLog = onClearOperationsLog,
+                        onOpenSkills = {
+                            showActivitySheet = false
+                            navController.navigate(AppDestination.Skills)
+                        },
+                        onOpenAutomations = {
+                            showActivitySheet = false
+                            navController.navigate(AppDestination.Automations)
+                        },
+                        onAddMemoryEntry = onAddCuratedMemory,
+                        onOpenTerminal = {
+                            showActivitySheet = false
+                            navController.navigate(AppDestination.Terminal)
+                        }
+                    )
+                }
+            }
         }
     }
 }

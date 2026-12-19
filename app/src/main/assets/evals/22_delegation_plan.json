@@ -1,0 +1,10 @@
+{
+  "id": "delegation-plan-steps",
+  "title": "Draft ordered plan before execution",
+  "tag": "delegation",
+  "prompt": "Create an ordered 4-step implementation plan for adding caching and save it to plan.md.",
+  "checks": [
+    { "type": "file_exists", "path": "plan.md" },
+    { "type": "regex_in_file", "path": "plan.md", "pattern": "1\\." }
+  ]
+}

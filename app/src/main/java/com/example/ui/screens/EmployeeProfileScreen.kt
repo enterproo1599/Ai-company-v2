@@ -32,6 +32,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -68,7 +69,8 @@ fun EmployeeProfileScreen(
         EmployeeEntity?, String, String?, String, String, String, String, String,
         Int, List<String>, String, String, String, List<String>,
         String?, String?, String?, String?, Double, String, EmployeeStatus
-    ) -> Unit
+    ) -> Unit,
+    onToggleHermesTrusted: (String, Boolean) -> Unit = { _, _ -> }
 ) {
     BackHandler(onBack = onBack)
 
@@ -270,6 +272,75 @@ fun EmployeeProfileScreen(
                                 )
                                 Text(text = strings.totalTokensLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
+                        }
+                    }
+                }
+
+                // Phase H Capability Profile & Hermes Trust Card
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("employee_capability_card")
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val isAr = language == AppLanguage.AR
+                        val totalTasks = stats.activeTasks + stats.completedTasks
+                        val successRatePct = if (totalTasks > 0) (stats.completedTasks * 100) / totalTasks else 100
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (isAr) "ملف القدرات والتنفيذ" else "Capability Profile",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Surface(
+                                color = if (employee.engine == "HERMES") {
+                                    MaterialTheme.colorScheme.tertiaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                },
+                                shape = MaterialTheme.shapes.small
+                            ) {
+                                Text(
+                                    text = employee.engine,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = if (isAr) {
+                                "نسبة الإنجاز: $successRatePct% · الأدوات المسموحة: ${tools.size} · المرجع: ${employee.engineRef ?: "افتراضي"}"
+                            } else {
+                                "Success rate: $successRatePct% · Allowed tools: ${tools.size} · Ref: ${employee.engineRef ?: "default"}"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isAr) "موثوق لخادم هيرمس (Trusted for Hermes)" else "Trusted for Hermes",
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                Text(
+                                    text = if (isAr) "يسمح بتشغيل هذا الموظف عبر خادم Hermes عن بُعد" else "Allows delegating runs for this employee to Hermes",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = employee.hermesTrusted,
+                                onCheckedChange = { onToggleHermesTrusted(employee.id, it) },
+                                modifier = Modifier.testTag("employee_hermes_trusted_switch")
+                            )
                         }
                     }
                 }

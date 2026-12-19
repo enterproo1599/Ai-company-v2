@@ -83,7 +83,9 @@ sealed interface StreamEvent {
         val inTokens: Int,
         val outTokens: Int,
         val costUsd: Double,
-        val estimated: Boolean
+        val estimated: Boolean,
+        val cacheReadTokens: Int = 0,
+        val cacheWriteTokens: Int = 0
     ) : StreamEvent
     data class Done(val finishReason: String? = null) : StreamEvent
     data class Error(

@@ -66,7 +66,8 @@ val databaseModule = module {
             AppDatabaseMigrations.MIGRATION_1_2,
             AppDatabaseMigrations.MIGRATION_2_3,
             AppDatabaseMigrations.MIGRATION_3_4,
-            AppDatabaseMigrations.MIGRATION_4_5
+            AppDatabaseMigrations.MIGRATION_4_5,
+            AppDatabaseMigrations.MIGRATION_5_6
         ).build()
     }
     single { get<AppDatabase>().providerDao() }
@@ -77,6 +78,7 @@ val databaseModule = module {
     single { get<AppDatabase>().learningDao() }
     single { get<AppDatabase>().hermesDao() }
     single { get<AppDatabase>().agentV5Dao() }
+    single { get<AppDatabase>().v6Dao() }
 }
 
 val securityModule = module {
@@ -152,10 +154,69 @@ val domainModule = module {
         }
     }
     single { com.example.data.bridge.TelegramGatewayClient(get(), get(), get(), get()) }
+    single {
+        com.example.data.bridge.TelegramInboundCoordinator(
+            database = get(),
+            telegramClient = get(),
+            agentRuntime = get(),
+            steeringController = get(),
+            hookEngine = get(),
+            workspaceRoot = File(androidContext().filesDir, "ai_company_workspace")
+        )
+    }
+    single {
+        val modelResolver = get<EmployeeModelResolver>()
+        val fallbackExecutor = get<FallbackLlmExecutor>()
+        com.example.domain.usecases.NlScheduleParser(
+            triageLlm = com.example.domain.usecases.NlScheduleTriageLlm { systemPrompt, userPrompt ->
+                val routes = modelResolver.resolveForContext(
+                    employeeId = "emp_ceo",
+                    preferUtility = true,
+                    requireJson = true
+                )
+                if (routes.candidates.isEmpty() && routes.primary == null) {
+                    null
+                } else {
+                    val buf = StringBuilder()
+                    fallbackExecutor.execute(
+                        routes = routes,
+                        requestFactory = { route ->
+                            com.example.domain.models.LlmRequest(
+                                model = route.modelId,
+                                messages = listOf(
+                                    com.example.domain.models.ChatMessage(
+                                        com.example.domain.models.MessageRole.SYSTEM,
+                                        listOf(com.example.domain.models.Part.Text(systemPrompt))
+                                    ),
+                                    com.example.domain.models.ChatMessage(
+                                        com.example.domain.models.MessageRole.USER,
+                                        listOf(com.example.domain.models.Part.Text(userPrompt))
+                                    )
+                                ),
+                                tools = emptyList(),
+                                temperature = 0.0,
+                                maxTokens = 280
+                            )
+                        }
+                    ).collect { ev ->
+                        if (ev is com.example.domain.models.StreamEvent.TextDelta) {
+                            buf.append(ev.text)
+                        }
+                    }
+                    buf.toString().takeIf { it.isNotBlank() }
+                }
+            }
+        )
+    }
     single { com.example.data.tools.DeviceFileTools(androidContext(), get()) }
     single {
         val wsRoot = File(androidContext().filesDir, "ai_company_workspace")
+        com.example.domain.engine.WorkspaceCheckpointManager(wsRoot)
+    }
+    single {
+        val wsRoot = File(androidContext().filesDir, "ai_company_workspace")
         val storage = get<com.example.data.room.dao.StorageDao>()
+        val keyVault = get<KeyVault>()
         com.example.domain.engine.ExecutionBackendRouter(
             sidecar = com.example.domain.engine.TermuxHttpSidecarBackend(
                 httpClient = get(),
@@ -165,13 +226,42 @@ val domainModule = module {
                         ?: com.example.domain.engine.TermuxSetupHelper.DEFAULT_SIDECAR_URL
                 },
                 bearerTokenProvider = {
-                    storage.getSetting(com.example.domain.engine.TermuxSetupHelper.KEY_SIDECAR_TOKEN)
+                    keyVault.getKey(com.example.domain.engine.TermuxSetupHelper.KEY_SIDECAR_TOKEN_ALIAS)
+                        ?.takeIf { it.isNotBlank() }
+                        ?: storage.getSetting(com.example.domain.engine.TermuxSetupHelper.KEY_SIDECAR_TOKEN)
                 }
             ),
             pendingIntentBackend = com.example.domain.engine.TermuxPendingIntentBackend(androidContext()),
-            sandbox = com.example.domain.engine.InternalSandboxBackend(wsRoot)
+            sandbox = com.example.domain.engine.InternalSandboxBackend(wsRoot),
+            remoteSidecar = com.example.domain.engine.RemoteSidecarBackend(
+                httpClient = get(),
+                baseUrlProvider = {
+                    storage.getSetting(com.example.domain.engine.RuntimeManager.KEY_REMOTE_URL).orEmpty()
+                },
+                bearerTokenProvider = {
+                    keyVault.getKey(com.example.domain.engine.RuntimeManager.KEY_REMOTE_TOKEN_ALIAS)
+                },
+                pinnedIpProvider = {
+                    storage.getSetting(com.example.domain.engine.RuntimeManager.KEY_REMOTE_PINNED_IP)
+                }
+            ),
+            projectModeProvider = { projectId ->
+                val raw = projectId?.let { storage.getSetting("${com.example.domain.engine.RuntimeManager.KEY_PROJECT_RUNTIME_PREFIX}$it") }
+                    ?: storage.getSetting(com.example.domain.engine.RuntimeManager.KEY_GLOBAL_RUNTIME_MODE)
+                com.example.domain.engine.RuntimeBackendMode.fromSetting(raw)
+            }
         )
     }
+    single {
+        val wsRoot = File(androidContext().filesDir, "ai_company_workspace")
+        com.example.domain.engine.RuntimeManager(
+            backendRouter = get(),
+            v6Dao = get(),
+            storageDao = get(),
+            workspaceRoot = wsRoot
+        )
+    }
+    single { com.example.domain.engine.ResumeCoordinator(get(), get()) }
     single {
         val storage = get<com.example.data.room.dao.StorageDao>()
         com.example.data.tools.CoreV5ToolExtension(
@@ -183,7 +273,8 @@ val domainModule = module {
                 com.example.domain.safety.SafetyMode.fromSetting(
                     storage.getSetting(com.example.domain.engine.AgentRuntime.KEY_SAFETY_MODE)
                 )
-            }
+            },
+            workspaceCheckpointManager = get()
         )
     }
     single {
@@ -242,7 +333,13 @@ val domainModule = module {
     single { com.example.domain.engine.EmployeeRewardManager(get(), get()) }
     single { com.example.domain.engine.RulesManager(get(), File(androidContext().filesDir, "ai_company_workspace")) }
     single { com.example.domain.engine.HookEngine(get(), get(), get(), File(androidContext().filesDir, "ai_company_workspace")) }
+    single { com.example.domain.engine.TraceRecorder(File(androidContext().filesDir, "ai_company_workspace")) }
+    single { com.example.domain.eval.ModelReliabilityStore(File(androidContext().filesDir, "ai_company_workspace"), get()) }
+    single { com.example.domain.learning.ReflectionService(get(), get(), get()) }
+    single { com.example.data.hermes.HermesServerRegistry(get(), get(), get()) }
+    single { com.example.domain.engine.RunSteeringController() }
     single {
+        val wsRoot = File(androidContext().filesDir, "ai_company_workspace")
         com.example.domain.engine.AgentRuntime(
             database = get(),
             organizationRepository = get(),
@@ -254,7 +351,78 @@ val domainModule = module {
             rulesManager = get(),
             operationRecorder = get(),
             skillManager = get(),
-            hermesMemoryEngine = get()
+            hermesMemoryEngine = get(),
+            traceRecorder = get(),
+            reliabilityStore = get(),
+            executionBackend = get<com.example.domain.engine.ExecutionBackendRouter>().getSandbox(),
+            workspaceRoot = wsRoot,
+            reflectionService = get(),
+            runtimeManager = get(),
+            workspaceCheckpointManager = get(),
+            workspaceManager = get(),
+            notificationHelper = get(),
+            steeringController = get()
+        )
+    }
+    single { com.example.domain.engine.NativeEngine(get(), get()) }
+    single { com.example.domain.engine.EngineCoordinator(get(), get(), get(), get(), get()) }
+    single { com.example.domain.engine.SubAgentExecutor({ get<com.example.domain.engine.AgentRuntime>() }, get()) }
+    single {
+        val storage = get<com.example.data.room.dao.StorageDao>()
+        val modelResolver = get<EmployeeModelResolver>()
+        val fallbackExecutor = get<FallbackLlmExecutor>()
+        com.example.domain.engine.RouterV2(
+            triageLlm = com.example.domain.engine.RouterTriageLlm { systemPrompt, userPrompt ->
+                val routes = modelResolver.resolveForContext(
+                    employeeId = "emp_ceo",
+                    preferUtility = true,
+                    requireJson = true
+                )
+                if (routes.candidates.isEmpty() && routes.primary == null) {
+                    null
+                } else {
+                    val buf = StringBuilder()
+                    fallbackExecutor.execute(
+                        routes = routes,
+                        requestFactory = { route ->
+                            com.example.domain.models.LlmRequest(
+                                model = route.modelId,
+                                messages = listOf(
+                                    com.example.domain.models.ChatMessage(
+                                        com.example.domain.models.MessageRole.SYSTEM,
+                                        listOf(com.example.domain.models.Part.Text(systemPrompt))
+                                    ),
+                                    com.example.domain.models.ChatMessage(
+                                        com.example.domain.models.MessageRole.USER,
+                                        listOf(com.example.domain.models.Part.Text(userPrompt))
+                                    )
+                                ),
+                                tools = emptyList(),
+                                temperature = 0.0,
+                                maxTokens = 320
+                            )
+                        }
+                    ).collect { ev ->
+                        if (ev is com.example.domain.models.StreamEvent.TextDelta) {
+                            buf.append(ev.text)
+                        }
+                    }
+                    buf.toString().takeIf { it.isNotBlank() }
+                }
+            },
+            lowCostModeProvider = {
+                storage.getSetting(com.example.domain.engine.ContextManager.KEY_LOW_COST_MODE) == "true"
+            }
+        )
+    }
+    single {
+        val wsRoot = File(androidContext().filesDir, "ai_company_workspace")
+        com.example.domain.eval.EvalRunner(
+            agentRuntime = get(),
+            executionBackend = com.example.domain.engine.InternalSandboxBackend(wsRoot),
+            workspaceRoot = wsRoot,
+            reliabilityStore = get(),
+            v6Dao = get()
         )
     }
     single {
@@ -282,7 +450,16 @@ val domainModule = module {
             finalDeliveryCoordinator = get()
         )
     }
-    single { com.example.domain.engine.DelegationToolExtension({ get<DagScheduler>() }, get(), get()) }
+    single {
+        val orgDao = get<com.example.data.room.dao.OrganizationDao>()
+        com.example.domain.engine.DelegationToolExtension(
+            dagSchedulerProvider = { get<DagScheduler>() },
+            workspaceManager = get(),
+            operationRecorder = get(),
+            subAgentExecutor = get(),
+            employeeLookup = { id -> orgDao.getEmployee(id) }
+        )
+    }
     single {
         com.example.service.AutomationScheduler(
             context = androidContext(),
@@ -311,7 +488,7 @@ val viewModelModule = module {
     viewModel { SettingsViewModel(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     viewModel { PlaygroundViewModel(get(), get(), get()) }
     viewModel { CompanyViewModel(get(), get(), get()) }
-    viewModel { EmployeeDmViewModel(get(), get(), get(), get(), get(), get(), get()) }
+    viewModel { EmployeeDmViewModel(get(), get(), get(), get(), get(), get(), get(), steeringController = get(), hookEngine = get()) }
     viewModel { CommandViewModel(get(), get(), get()) }
     viewModel { PlanReviewViewModel(get(), get()) }
     viewModel { MeetingsViewModel(get(), get(), get(), get()) }
@@ -320,7 +497,16 @@ val viewModelModule = module {
     viewModel { com.example.ui.screens.RoutingViewModel(get(), get(), get(), get(), get(), get(), get()) }
     viewModel { com.example.ui.screens.OperationsViewModel(get(), get(), get(), get(), get()) }
     viewModel { com.example.ui.screens.SkillsViewModel(get()) }
-    viewModel { com.example.ui.screens.AutomationsViewModel(get(), get()) }
+    viewModel { com.example.ui.screens.LearningInboxViewModel(get(), get(), get()) }
+    viewModel { com.example.ui.screens.RuntimeSetupViewModel(androidContext(), get(), get(), get(), get(), get(), get()) }
+    viewModel {
+        com.example.ui.screens.HermesServersViewModel(
+            serverRegistry = get(),
+            skillManager = get(),
+            exportDir = File(androidContext().cacheDir, "hermes_exports")
+        )
+    }
+    viewModel { com.example.ui.screens.AutomationsViewModel(get(), get(), get()) }
     viewModel { com.example.ui.screens.TerminalViewModel(get(), get(), get()) }
 }
 

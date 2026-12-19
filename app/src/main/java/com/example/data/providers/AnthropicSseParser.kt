@@ -33,6 +33,8 @@ class AnthropicSseParser(
     private var outputCharCount = 0
     private var inputTokens = 0
     private var outputTokens = 0
+    private var cacheReadTokens = 0
+    private var cacheWriteTokens = 0
     private var hasExplicitUsage = false
     private var lastStopReason: String? = null
     private var messageStopReceived = false
@@ -60,6 +62,8 @@ class AnthropicSseParser(
                     val baseIn = usage["input_tokens"]?.jsonPrimitive?.intOrNull ?: 0
                     val cacheCreate = usage["cache_creation_input_tokens"]?.jsonPrimitive?.intOrNull ?: 0
                     val cacheRead = usage["cache_read_input_tokens"]?.jsonPrimitive?.intOrNull ?: 0
+                    cacheWriteTokens = cacheCreate
+                    cacheReadTokens = cacheRead
                     inputTokens = baseIn + cacheCreate + cacheRead
                     usage["output_tokens"]?.jsonPrimitive?.intOrNull?.let { out ->
                         if (out > outputTokens) outputTokens = out
@@ -220,6 +224,8 @@ class AnthropicSseParser(
             val baseIn = usage["input_tokens"]?.jsonPrimitive?.intOrNull ?: 0
             val cacheCreate = usage["cache_creation_input_tokens"]?.jsonPrimitive?.intOrNull ?: 0
             val cacheRead = usage["cache_read_input_tokens"]?.jsonPrimitive?.intOrNull ?: 0
+            cacheWriteTokens = cacheCreate
+            cacheReadTokens = cacheRead
             inputTokens = baseIn + cacheCreate + cacheRead
             outputTokens = usage["output_tokens"]?.jsonPrimitive?.intOrNull ?: 0
             hasExplicitUsage = true
@@ -257,7 +263,9 @@ class AnthropicSseParser(
                 inTokens = inputTokens,
                 outTokens = outputTokens,
                 costUsd = computeCost(inputTokens, outputTokens),
-                estimated = false
+                estimated = false,
+                cacheReadTokens = cacheReadTokens,
+                cacheWriteTokens = cacheWriteTokens
             )
         }
         val estIn = if (estimatedInputChars > 0) ((estimatedInputChars + 3) / 4).coerceAtLeast(1) else 0

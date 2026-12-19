@@ -49,8 +49,82 @@ class SkillManager(
         const val KEY_AUTO_SKILL_CREATE = "hermes_auto_skill_create"
         const val MIN_TOOL_CALLS_FOR_AUTO_SKILL = 3
         const val MIN_STEPS_FOR_AUTO_SKILL = 3
+        const val MAX_SKILL_INDEX_LINES = 40
+        const val MAX_SKILL_INDEX_TOKENS = 1_200
 
         private val NAME_SANITIZE_REGEX = Regex("[^a-z0-9\\-]+")
+
+        /**
+         * BM25 progressive disclosure index builder: ranks skills by BM25 over name/description/tags
+         * plus recency and success rate, capped strictly at [maxLines] and [maxTokens].
+         */
+        fun buildSkillIndex(
+            query: String,
+            skills: List<SkillEntity>,
+            statsBySkillId: Map<String, com.example.data.room.entity.SkillStatsEntity> = emptyMap(),
+            maxLines: Int = MAX_SKILL_INDEX_LINES,
+            maxTokens: Int = MAX_SKILL_INDEX_TOKENS,
+            nowMs: Long = System.currentTimeMillis()
+        ): List<String> {
+            val enabled = skills.filter { it.enabled && it.trusted }
+            if (enabled.isEmpty()) return emptyList()
+            val queryTokens = query.lowercase()
+                .split(Regex("[^\\p{L}\\p{N}]+"))
+                .filter { it.length >= 2 }
+                .distinct()
+
+            val docs = enabled.map { s ->
+                val text = "${s.name.replace('-', ' ')} ${s.description} ${s.tagsJson}".lowercase()
+                val tokens = text.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 2 }
+                s to tokens
+            }
+            val avgDocLen = docs.map { it.second.size }.average().coerceAtLeast(1.0)
+            val df = mutableMapOf<String, Int>()
+            queryTokens.forEach { qt ->
+                df[qt] = docs.count { qt in it.second }
+            }
+            val n = docs.size.toDouble()
+            val k1 = 1.5
+            val b = 0.75
+
+            val ranked = docs.map { (skill, docTokens) ->
+                var bm25 = 0.0
+                if (queryTokens.isNotEmpty() && docTokens.isNotEmpty()) {
+                    val dl = docTokens.size.toDouble()
+                    for (qt in queryTokens) {
+                        val tf = docTokens.count { it == qt }.toDouble()
+                        if (tf <= 0.0) continue
+                        val docFreq = (df[qt] ?: 0).toDouble()
+                        val idf = kotlin.math.ln(1.0 + (n - docFreq + 0.5) / (docFreq + 0.5))
+                        bm25 += idf * (tf * (k1 + 1.0)) / (tf + k1 * (1.0 - b + b * (dl / avgDocLen)))
+                    }
+                }
+                val stats = statsBySkillId[skill.id]
+                val uses = stats?.uses ?: skill.usageCount
+                val successes = stats?.successes ?: skill.successCount
+                val successRate = if (uses > 0) successes.toDouble() / uses else 0.5
+                val ageDays = ((nowMs - (stats?.lastUsedAt ?: skill.updatedAt)).coerceAtLeast(0L)) / 86_400_000.0
+                val recencyBoost = 1.0 / (1.0 + ageDays / 14.0)
+                val totalScore = bm25 * 10.0 + successRate * 2.0 + recencyBoost
+                Triple(skill, stats, totalScore)
+            }.sortedWith(compareByDescending<Triple<SkillEntity, com.example.data.room.entity.SkillStatsEntity?, Double>> { it.third }.thenBy { it.first.name })
+
+            val out = mutableListOf<String>()
+            var tokensUsed = 0
+            for ((skill, stats, _) in ranked) {
+                if (out.size >= maxLines) break
+                val uses = stats?.uses ?: skill.usageCount
+                val successes = stats?.successes ?: skill.successCount
+                val pct = if (uses > 0) ((successes.toDouble() / uses) * 100.0).toInt() else 0
+                val warn = if (stats?.needsReview == true) " [WARNING: failed recently; verify each step]" else ""
+                val line = "- ${skill.name} — ${skill.description.trim().take(100)} (${uses}x/$pct%)$warn"
+                val lineTokens = PromptAssembler.approxTokens(line)
+                if (tokensUsed + lineTokens > maxTokens) break
+                out.add(line)
+                tokensUsed += lineTokens
+            }
+            return out
+        }
     }
 
     fun observeSkills(): Flow<List<SkillEntity>> = database.hermesDao().observeSkills()
@@ -95,6 +169,20 @@ class SkillManager(
         return scored.take(limit).map { it.first }
     }
 
+    suspend fun buildPromptSkillIndex(query: String): List<String> {
+        if (!isSkillsEnabled()) return emptyList()
+        ensureSeeded()
+        val skills = database.hermesDao().getEnabledSkills()
+        val statsMap = runCatching { database.v6Dao().getAllSkillStats().associateBy { it.skillId } }.getOrDefault(emptyMap())
+        return buildSkillIndex(query, skills, statsMap)
+    }
+
+    suspend fun recordSkillUsageByName(skillNames: List<String>, success: Boolean) {
+        if (skillNames.isEmpty()) return
+        val ids = skillNames.mapNotNull { database.hermesDao().getSkillByName(normalizeName(it))?.id }
+        recordSkillUsage(ids, success)
+    }
+
     suspend fun recordSkillUsage(skillIds: List<String>, success: Boolean) {
         if (skillIds.isEmpty()) return
         val now = System.currentTimeMillis()
@@ -112,6 +200,22 @@ class SkillManager(
                     updatedAt = now
                 )
             )
+            val prevStats = runCatching { database.v6Dao().getSkillStats(id) }.getOrNull()
+            val consecFail = if (success) 0 else (prevStats?.consecutiveFailures ?: 0) + 1
+            val needsReview = consecFail >= 2
+            runCatching {
+                database.v6Dao().upsertSkillStats(
+                    com.example.data.room.entity.SkillStatsEntity(
+                        skillId = id,
+                        uses = (prevStats?.uses ?: 0) + 1,
+                        successes = (prevStats?.successes ?: 0) + if (success) 1 else 0,
+                        failures = (prevStats?.failures ?: 0) + if (success) 0 else 1,
+                        consecutiveFailures = consecFail,
+                        lastUsedAt = now,
+                        needsReview = needsReview
+                    )
+                )
+            }
             if (shouldQuarantine) {
                 operationRecorder?.recordInstant(
                     category = "SKILL",
@@ -122,6 +226,63 @@ class SkillManager(
                 )
             }
         }
+    }
+
+    suspend fun patchSkill(
+        name: String,
+        find: String,
+        replace: String,
+        reason: String = "",
+        createdBy: String = "AGENT"
+    ): Result<SkillEntity> = runCatching {
+        val cleanName = normalizeName(name)
+        val existing = database.hermesDao().getSkillByName(cleanName)
+            ?: throw IllegalArgumentException("Skill '$cleanName' not found.")
+        require(find.isNotBlank()) { "find text is required for skill.patch." }
+        require(existing.markdownBody.contains(find)) { "Skill '$cleanName' does not contain the target snippet to replace." }
+        ThreatScanner.scanText(replace, ThreatScanner.Scope.STRICT)?.let { finding ->
+            throw SecurityException("Rejected unsafe skill patch (${finding.patternId}): ${finding.detail}")
+        }
+        val now = System.currentTimeMillis()
+        // Save previous version snapshot for rollback
+        database.v6Dao().insertSkillVersion(
+            com.example.data.room.entity.SkillVersionEntity(
+                skillId = existing.id,
+                version = existing.version,
+                body = existing.markdownBody,
+                changeNote = reason.ifBlank { "Before patch" },
+                createdBy = createdBy,
+                createdAt = now
+            )
+        )
+        val patchedBody = existing.markdownBody.replaceFirst(find, replace)
+        val nextVersion = bumpPatchVersion(existing.version)
+        val updated = existing.copy(
+            version = nextVersion,
+            markdownBody = patchedBody.take(12_000),
+            updatedAt = now
+        )
+        database.hermesDao().upsertSkill(updated)
+        updated
+    }
+
+    suspend fun rollbackSkill(skillId: String): Result<SkillEntity> = runCatching {
+        val existing = database.hermesDao().getSkillById(skillId)
+            ?: throw IllegalArgumentException("Skill '$skillId' not found.")
+        val latest = database.v6Dao().getLatestSkillVersion(skillId)
+            ?: throw IllegalStateException("No prior version recorded for '${existing.name}'.")
+        val restored = existing.copy(
+            version = latest.version,
+            markdownBody = latest.body,
+            updatedAt = System.currentTimeMillis()
+        )
+        database.hermesDao().upsertSkill(restored)
+        restored
+    }
+
+    private fun bumpPatchVersion(ver: String): String {
+        val parts = ver.split(".").mapNotNull { it.toIntOrNull() }
+        return if (parts.size == 3) "${parts[0]}.${parts[1]}.${parts[2] + 1}" else "$ver.1"
     }
 
     suspend fun createOrUpdateSkill(
@@ -383,11 +544,15 @@ class SkillManager(
                 ToolExecutionOutcome("skills://catalog", text, true)
             }
 
-            RoleToolCatalog.SKILL_READ -> {
+            RoleToolCatalog.SKILL_READ, RoleToolCatalog.SKILL_VIEW -> {
                 ensureSeeded()
                 val name = normalizeName(args.str("name"))
                 val skill = database.hermesDao().getSkillByName(name)
                     ?: return ToolExecutionOutcome("skills://$name", "Skill '$name' not found.", false)
+                val stats = runCatching { database.v6Dao().getSkillStats(skill.id) }.getOrNull()
+                val warningBanner = if (stats?.needsReview == true) {
+                    "WARNING: This skill failed recently (${stats.consecutiveFailures} consecutive failures); verify each step carefully.\n\n"
+                } else ""
                 operationRecorder?.recordInstant(
                     category = "SKILL",
                     projectId = projectId,
@@ -397,7 +562,35 @@ class SkillManager(
                     detail = skill.description,
                     status = "SUCCESS"
                 )
-                ToolExecutionOutcome("skills://${skill.name}", toSkillMarkdown(skill), true)
+                ToolExecutionOutcome("skills://${skill.name}", warningBanner + toSkillMarkdown(skill), true)
+            }
+
+            RoleToolCatalog.SKILL_PATCH -> {
+                val name = args.str("name")
+                val find = args.str("find")
+                val replace = args.str("replace")
+                val reason = args.str("reason")
+                val res = patchSkill(name, find, replace, reason, createdBy = "AGENT")
+                if (res.isSuccess) {
+                    val saved = res.getOrThrow()
+                    ToolExecutionOutcome("skills://${saved.name}", "Patched '${saved.name}' -> v${saved.version}. Previous version saved for rollback.", true)
+                } else {
+                    ToolExecutionOutcome("skills://$name", "Patch rejected: ${res.exceptionOrNull()?.message}", false)
+                }
+            }
+
+            RoleToolCatalog.SKILL_CREATE -> {
+                val name = args.str("name")
+                val desc = args.str("description").ifBlank { "Playbook by ${employee.name}" }
+                val cat = args.str("category").ifBlank { inferCategory(employee, emptyList()) }
+                val body = args.str("markdown_body").ifBlank { args.str("body") }
+                val res = createOrUpdateSkill(name, desc, cat, body, originTaskId = taskId)
+                if (res.isSuccess) {
+                    val saved = res.getOrThrow()
+                    ToolExecutionOutcome("skills://${saved.name}", "Created SKILL.md '${saved.name}' v${saved.version}.", true)
+                } else {
+                    ToolExecutionOutcome("skills://$name", "Create rejected: ${res.exceptionOrNull()?.message}", false)
+                }
             }
 
             RoleToolCatalog.SKILL_MANAGE -> {
@@ -410,17 +603,35 @@ class SkillManager(
                         toggleSkill(existing.id, !existing.enabled)
                         ToolExecutionOutcome("skills://${existing.name}", "Toggled '${existing.name}' -> enabled=${!existing.enabled}", true)
                     }
-                    "create", "patch" -> {
+                    "patch" -> {
+                        val find = args.str("find")
+                        val replace = args.str("replace")
+                        if (find.isNotBlank()) {
+                            val res = patchSkill(name, find, replace, args.str("reason"), "AGENT")
+                            if (res.isSuccess) {
+                                val saved = res.getOrThrow()
+                                ToolExecutionOutcome("skills://${saved.name}", "Patched '${saved.name}' -> v${saved.version}.", true)
+                            } else {
+                                ToolExecutionOutcome("skills://$name", "Patch failed: ${res.exceptionOrNull()?.message}", false)
+                            }
+                        } else {
+                            val desc = args.str("description").ifBlank { "Playbook by ${employee.name}" }
+                            val cat = args.str("category").ifBlank { inferCategory(employee, emptyList()) }
+                            val body = args.str("markdown_body")
+                            val res = createOrUpdateSkill(name, desc, cat, body, originTaskId = taskId)
+                            if (res.isSuccess) {
+                                val saved = res.getOrThrow()
+                                ToolExecutionOutcome("skills://${saved.name}", "Saved SKILL.md '${saved.name}' (${saved.category}).", true)
+                            } else {
+                                ToolExecutionOutcome("skills://$name", "Failed to save skill: ${res.exceptionOrNull()?.message}", false)
+                            }
+                        }
+                    }
+                    "create" -> {
                         val desc = args.str("description").ifBlank { "Playbook by ${employee.name}" }
                         val cat = args.str("category").ifBlank { inferCategory(employee, emptyList()) }
                         val body = args.str("markdown_body")
-                        val res = createOrUpdateSkill(
-                            name = name,
-                            description = desc,
-                            category = cat,
-                            markdownBody = body,
-                            originTaskId = taskId
-                        )
+                        val res = createOrUpdateSkill(name, desc, cat, body, originTaskId = taskId)
                         if (res.isSuccess) {
                             val saved = res.getOrThrow()
                             ToolExecutionOutcome("skills://${saved.name}", "Saved SKILL.md '${saved.name}' (${saved.category}).", true)

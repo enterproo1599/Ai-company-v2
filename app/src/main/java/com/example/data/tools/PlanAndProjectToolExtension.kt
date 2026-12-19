@@ -33,8 +33,10 @@ class PlanAndProjectToolExtension(
                 val steps = (args["steps"] as? JsonPrimitive)?.content
                     ?: args["steps"]?.toString()
                     ?: "[]"
+                val files = args["files_likely_touched"]?.toString() ?: "[]"
+                val cmds = args["commands_to_run"]?.toString() ?: "[]"
                 val planId = "plan_${UUID.randomUUID().toString().take(8)}"
-                storageDao.putSetting(SettingEntity("proposed_plan_$planId", "$title\n$steps"))
+                storageDao.putSetting(SettingEntity("proposed_plan_$planId", "$title\n$steps\nfiles=$files\ncmds=$cmds"))
                 ToolExecutionOutcome(
                     source = "plan.propose",
                     content = "Plan '$title' ($planId) recorded for Chairman review before mutating actions. Present it clearly and wait for approval if plan-mode is active.",
@@ -75,8 +77,8 @@ class PlanAndProjectToolExtension(
         val TOOL_SPECS: List<ToolSpec> = listOf(
             ToolSpec(
                 name = "plan.propose",
-                description = "Propose a structured step-by-step plan for Chairman approval before executing mutating work (plan mode).",
-                jsonSchema = """{"type":"object","properties":{"title":{"type":"string"},"steps":{"type":"array","items":{"type":"string"}}},"required":["title","steps"]}"""
+                description = "Propose a structured step-by-step plan (steps, files_likely_touched, commands_to_run) for Chairman approval before executing mutating work.",
+                jsonSchema = """{"type":"object","properties":{"title":{"type":"string"},"steps":{"type":"array","items":{"type":"string"}},"files_likely_touched":{"type":"array","items":{"type":"string"}},"commands_to_run":{"type":"array","items":{"type":"string"}}},"required":["title","steps"]}"""
             ),
             ToolSpec(
                 name = "project.create",

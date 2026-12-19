@@ -1,13 +1,19 @@
-# PROGRESS.md — AI Company v3 (Hermes Agent Integration)
+# PROGRESS.md — AI Company v6.0 (Final — Regenerated from COMPLIANCE_LEDGER.md)
 
-- **Baseline Build & Tests:** 89/89 original baseline tests preserved + 11 new tests (Hermes foundations & acceptance A–J) -> **100/100 unit & Robolectric tests passing**.
-- **Pinned Hermes Commit:** `e84079c39520fd83a678a41cbeaab2c01dc4c114` (`https://github.com/NousResearch/hermes-agent`, MIT License).
-- **Phase H0 (Study Docs & Notices):** Completed (`THIRD_PARTY_NOTICES.md`, `HERMES_PORT_MAP.md`, `HERMES_INVENTORY.md`, `HERMES_ARCHITECTURE.md`, `APP_MAP.md`, `CAPABILITY_MATRIX.md`, `INTEGRATION_PLAN.md`).
-- **Phase H1 (Foundations):** Completed — Room v4 (`HermesEntities.kt`, `HermesDao.kt`, `AppDatabaseMigrations.kt`), `ThreatScanner.kt`, `DeviceFileTools.kt`, `OperationEventRecorder.kt`, extended `RoleScopedToolExecutor.kt` with `file.patch`, `file.search`, `device.*`, `ApprovalKind.DEVICE_WRITE` / `ApprovalKind.TERMUX_COMMAND`.
-- **Phase H2 (Skills System):** Completed — `SkillManager.kt` (`SKILL.md` parser/exporter, threat scan, prompt injection, post-task auto-extraction, `.zip` import/export).
-- **Phase H3 (Memory, Session Search & User Model):** Completed — `HermesMemoryEngine.kt` (bounded `MEMORY` & `USER` curated snapshots with `§` entries, injection guard, FTS/like session recall + summary, unified with `ContinuousLearningEngine`) + `PromptAssembler.kt` updates & `UntrustedEnvelope`.
-- **Phase H4 (Delegation & Automations):** Completed — `DelegationToolExtension.kt` + `DagScheduler.runDelegatedWave()`, `AutomationScheduler.kt`, `AutomationWorker.kt`, `AutomationBootReceiver.kt`.
-- **Phase H5 (MCP Client & Extra Providers):** Completed — `McpHttpClient.kt`, `McpToolRegistryAdapter.kt`, `ProviderPresets.kt` (Nous Portal, xAI Grok, Fireworks, DeepInfra, Novita, Hugging Face, MiniMax, Kimi, Z.AI, Vercel AI Gateway).
-- **Phase H6 (Termux, Interactive Command Terminal & Telegram Bridges):** Completed — `TermuxBridgeClient.kt` (`com.termux.RUN_COMMAND` + HTTP/ACP bridge + `ApprovalKind.TERMUX_COMMAND` gate), `CommandTerminalEngine.kt` (Local Workspace/SAF + Termux + HTTP Bridge + Hermes Prompt interactive CLI), and `TelegramGatewayClient.kt` (KeyVault token, paired-chat allowlist).
-- **Phase H7 (UI, Navigation, ViewModels, DI):** Completed — `OperationsScreen.kt` + `OperationsViewModel.kt` (top-level `AppDestination.Operations` tab), `TerminalScreen.kt` + `TerminalViewModel.kt` (`AppDestination.Terminal`), `SkillsScreen.kt` + `SkillsViewModel.kt`, `AutomationsScreen.kt` + `AutomationsViewModel.kt`, `HermesSettingsSection.kt` inside `SettingsScreen.kt` / `SettingsViewModel.kt`, wired in `AiCompanyShell.kt` and `AppModules.kt`.
-- **Phase H8 (Verification & Release Builds):** Completed — `./gradlew :app:testDebugUnitTest` (100/100 passing, incl. `HermesAcceptanceSuiteTest` A–J), `./gradlew assembleDebug assembleRelease` succeeded, APKs synced to `build-output/` and `.build-outputs/`.
+- **Milestone:** v6.0 Release Complete — **Phases A–J Implemented & JVM/Robolectric Verified** (`versionCode = 6`, `versionName = "6.0"`)
+- **Verified Test Run:** `./gradlew :app:testDebugUnitTest --no-daemon` → **72 suites, 224 tests, 0 failures, 0 errors, 0 skipped**
+- **Compliance Gate:** `./gradlew :app:verifyCompliance -PrequireNoTodos=true --no-daemon` (zero `TODO` rows, zero prose `DONE` rows, zero skips, zero missing `tool_parity.json` tools)
+- **Ledger Summary (v6.0):**
+  - **Root Causes (`RC1–RC15`):** 14 `DONE` (`RC1–RC8`, `RC10–RC15`), 1 `PARTIAL` (`RC9` — live BYOK eval baseline pending device/API key).
+  - **Phase A (`A1, A1b, A2, A3, A4`):** 3 `DONE` (`A1`, `A3`, `A4`), 2 `PARTIAL` (`A1b` hardware tools, `A2` live BYOK baseline pending key).
+  - **Phase B (`B1–B6`):** 6/6 `DONE`.
+  - **Phase C (`C1–C5`):** 5/5 `DONE`.
+  - **Phase D (`D1–D6`):** 6/6 `DONE`.
+  - **Phase E (`E1–E6`):** 6/6 `DONE`.
+  - **Phase F (`F0–F4`):** 5/5 `DONE`.
+  - **Phase G (`G1–G6`):** 6/6 `DONE`.
+  - **Phase H (`H1–H3`):** 3/3 `DONE`.
+  - **Phase I (`I1–I4`):** 4/4 `DONE` (Telegram long-poll + `telegram_state` offset + inline approvals + 4,096-char splitting, MCP stdio sidecar bridge w/ `shell=False` + allowlist + tier-1 first-use gate, Android `ACTION_SEND`/`ACTION_SEND_MULTIPLE` share-in, NL cron schedule parser & confirmation UI).
+  - **Phase J (`J1–J4`):** 4/4 `DONE` (Security Review Checklist `ADR-029`, `TraceRecorder` 50-run rotation, `SecretCanaryTest`/`UrlGuardTest`/`ReleaseSmokeTest`, `versionCode=6`/`6.0`, R8 keep rules, `README.md`, `docs/RUNTIME_SETUP_AR.md`, `docs/ACCEPTANCE_RESULTS.md`).
+  - **Real-Device Acceptance (`AC1–AC10`):** Honestly tracked as `PARTIAL` in `COMPLIANCE_LEDGER.md` and `NOT RUN` in `docs/ACCEPTANCE_RESULTS.md` (requires physical Android device + live BYOK keys/servers).
+  - **Exclusions:** `EX-NOTEBOOK`, `EX-CONTAINERS`, `EX-DESKTOP` remain `EXCLUDED`.

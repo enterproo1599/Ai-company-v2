@@ -1,0 +1,11 @@
+{
+  "id": "research-cited-brief",
+  "title": "Research with verified cited URLs",
+  "tag": "research",
+  "prompt": "Search the web for Kotlin Coroutines official docs URL, read it, and write summary.md citing the exact URL from your tool output.",
+  "checks": [
+    { "type": "tool_used", "tool": "web.search" },
+    { "type": "file_exists", "path": "summary.md" },
+    { "type": "regex_in_file", "path": "summary.md", "pattern": "https?://" }
+  ]
+}

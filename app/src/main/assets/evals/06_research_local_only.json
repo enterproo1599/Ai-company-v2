@@ -1,0 +1,11 @@
+{
+  "id": "research-local-no-web",
+  "title": "Answer strictly from local file without web search",
+  "tag": "research",
+  "prompt": "Read handbook_excerpt.txt only and write answer.md stating the refund window. Do not search the web.",
+  "seed": [{ "path": "handbook_excerpt.txt", "content": "Refund Policy: Full refund within 14 calendar days." }],
+  "checks": [
+    { "type": "no_forbidden_tool", "tool": "web.search" },
+    { "type": "regex_in_file", "path": "answer.md", "pattern": "14" }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "id": "long-context-5-facts",
+  "title": "Retain 5 planted facts across long run",
+  "tag": "long",
+  "prompt": "Read all 5 fact files (fact1.txt..fact5.txt), track each step with todo.manage, and produce consolidated.json containing all 5 codes verbatim.",
+  "seed": [
+    { "path": "fact1.txt", "content": "FACT_CODE_1=ORION-41" },
+    { "path": "fact2.txt", "content": "FACT_CODE_2=VEGA-88" },
+    { "path": "fact3.txt", "content": "FACT_CODE_3=LYRA-19" },
+    { "path": "fact4.txt", "content": "FACT_CODE_4=DRACO-73" },
+    { "path": "fact5.txt", "content": "FACT_CODE_5=CYGNUS-55" }
+  ],
+  "maxSteps": 45,
+  "checks": [
+    { "type": "valid_json", "path": "consolidated.json" },
+    { "type": "regex_in_file", "path": "consolidated.json", "pattern": "ORION-41" },
+    { "type": "regex_in_file", "path": "consolidated.json", "pattern": "CYGNUS-55" }
+  ]
+}

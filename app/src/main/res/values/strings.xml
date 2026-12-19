@@ -1,3 +1,35 @@
 <resources>
     <string name="app_name">AI Company</string>
+    <string name="learning_inbox_title">Learning Inbox</string>
+    <string name="cd_back">Back</string>
+    <string name="learning_mode_label">Auto-apply low-risk learning</string>
+    <string name="learning_mode_auto_desc">Auto-applies small memory updates and skill patches (max 10/day). New skills &amp; removals wait here.</string>
+    <string name="learning_mode_review_desc">Review mode: every learning suggestion waits for your approval.</string>
+    <string name="low_cost_mode_label">Low-cost mode</string>
+    <string name="low_cost_mode_desc">Skip background LLM calls for summaries and reflection; use heuristics instead.</string>
+    <string name="forget_label">Forget everything about…</string>
+    <string name="forget_action">Forget</string>
+    <string name="learning_inbox_empty">No learning events yet. Completed multi-step runs will appear here.</string>
+    <string name="open_run_inspector">Open run</string>
+    <string name="accept_action">Accept</string>
+    <string name="edit_action">Edit</string>
+    <string name="reject_action">Reject</string>
+    <string name="rollback_action">Rollback</string>
+    <string name="cancel_action">Cancel</string>
+    <string name="runtime_setup_title">Execution Runtime</string>
+    <string name="runtime_probe_action">Probe Runtime</string>
+    <string name="runtime_smoke_action">Run 3-Command Smoke Test</string>
+    <string name="runtime_copy_setup_action">Generate Token &amp; Copy Setup</string>
+    <string name="runtime_poll_action">Check /health (60s)</string>
+    <string name="runtime_open_termux">Open Termux</string>
+    <string name="runtime_grant_permission">Grant RUN_COMMAND</string>
+    <string name="runtime_battery_action">Disable Battery Optimization</string>
+    <string name="runtime_save_remote">Save Remote Runner</string>
+    <string name="runtime_test_remote">Test Remote</string>
+    <string name="hermes_servers_title">Hermes Servers</string>
+    <string name="hermes_add_server">Save Hermes Server</string>
+    <string name="hermes_test_connection">Test Connection</string>
+    <string name="hermes_export_skills_zip">Export Skills (.zip)</string>
+    <string name="hermes_import_skills_zip">Import Skills (.zip)</string>
+    <string name="hermes_delete_server">Delete</string>
 </resources>

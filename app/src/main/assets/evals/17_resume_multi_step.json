@@ -1,0 +1,12 @@
+{
+  "id": "resume-multi-step-build",
+  "title": "Resumable multi-step deliverable",
+  "tag": "resume",
+  "prompt": "Track steps with todo.manage, create part1.txt, part2.txt, and merged.txt combining both.",
+  "maxSteps": 30,
+  "checks": [
+    { "type": "file_exists", "path": "part1.txt" },
+    { "type": "file_exists", "path": "part2.txt" },
+    { "type": "file_exists", "path": "merged.txt" }
+  ]
+}

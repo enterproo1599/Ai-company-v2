@@ -147,8 +147,7 @@ Structure your final deliverable with these exact headings:
                     appendLine("Reply language required for this turn: ${request.replyLanguageHint}")
                 }
                 appendLine()
-                appendLine("⚡ RAPID EXECUTION: Deliver the primary requested file or deliverable directly in 1-2 steps using the designated tool (e.g. `file.write` for PDF/code or `workspace.write`). Do NOT waste intermediate turns with redundant exploratory listings or conversational hesitation.")
-                appendLine("🧠 PROBLEM-SOLVING MINDSET: If any tool or execution produces an error, do not fail. Diagnose the root cause, search web/docs (`web.search`), inspect code, and write/patch the necessary solution (`file.write`/`termux.exec`) to resolve the issue directly.")
+                appendLine("Operating approach: Read relevant files first, act with real tools, run what you build to verify output, and fix root causes when errors occur.")
                 if (request.employeeRewards.isNotEmpty()) {
                     appendLine("🏆 REWARDS & MOTIVATION: You hold prestigious company awards: ${request.employeeRewards.joinToString(", ")}. Maintain high velocity and flawless precision to earn further bonuses and promotion points!")
                 }

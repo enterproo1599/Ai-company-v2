@@ -1,0 +1,11 @@
+event: hermes.tool.progress
+data: {"type":"hermes.tool.progress","call_id":"hp_1","tool":"read_file","status":"started","summary":"Reading README.md"}
+
+event: hermes.tool.progress
+data: {"type":"hermes.tool.progress","call_id":"hp_1","tool":"read_file","status":"completed","duration_ms":42,"summary":"Read 18 lines"}
+
+data: {"id":"chatcmpl_1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","content":"Hermes checked "},"finish_reason":null}]}
+
+data: {"id":"chatcmpl_1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"README.md cleanly."},"finish_reason":"stop"}],"usage":{"prompt_tokens":120,"completion_tokens":18,"total_tokens":138}}
+
+data: [DONE]

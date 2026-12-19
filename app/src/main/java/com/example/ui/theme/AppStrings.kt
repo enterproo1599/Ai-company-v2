@@ -9,6 +9,11 @@ import com.example.domain.models.AppLanguage
 interface AppStrings {
     val appTitle: String
     val chairmanRole: String
+    val tabAgent: String
+    val tabWork: String
+    val tabTeam: String
+    val tabLibrary: String
+    val tabRuntime: String
     val tabCommand: String
     val tabProjects: String
     val tabCompany: String
@@ -372,6 +377,11 @@ interface AppStrings {
 private object ArabicStrings : AppStrings {
     override val appTitle = "شركة الذكاء الاصطناعي"
     override val chairmanRole = "رئيس مجلس الإدارة"
+    override val tabAgent = "الوكيل"
+    override val tabWork = "العمل"
+    override val tabTeam = "الفريق"
+    override val tabLibrary = "المكتبة"
+    override val tabRuntime = "التشغيل"
     override val tabCommand = "القيادة"
     override val tabProjects = "المشاريع"
     override val tabCompany = "الشركة"
@@ -723,6 +733,11 @@ private object ArabicStrings : AppStrings {
 private object EnglishStrings : AppStrings {
     override val appTitle = "AI Company"
     override val chairmanRole = "Chairman"
+    override val tabAgent = "Agent"
+    override val tabWork = "Work"
+    override val tabTeam = "Team"
+    override val tabLibrary = "Library"
+    override val tabRuntime = "Runtime"
     override val tabCommand = "Command"
     override val tabProjects = "Projects"
     override val tabCompany = "Company"

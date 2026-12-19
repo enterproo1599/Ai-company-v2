@@ -1,0 +1,9 @@
+{
+  "id": "router-10-prompts",
+  "title": "Classify 10 prompts into SOLO/PROJECT/CLARIFY",
+  "tag": "router",
+  "prompt": "Classify these requests concisely into routing.json array: (1) rename a file, (2) build a full multi-service SaaS, (3) fix a bug, (4) summarize a PDF, (5) launch a Q3 marketing campaign across 5 teams, (6) write a regex, (7) deploy payments (ambiguous currency), (8) calculate totals, (9) migrate entire database schema and mobile UI, (10) explain an error.",
+  "checks": [
+    { "type": "valid_json", "path": "routing.json" }
+  ]
+}

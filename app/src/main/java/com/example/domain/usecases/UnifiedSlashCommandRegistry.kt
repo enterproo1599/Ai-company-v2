@@ -19,6 +19,8 @@ object UnifiedSlashCommandRegistry {
         SlashCommandEntry("/project", "Force multi-department PROJECT pipeline", "/project <request>"),
         SlashCommandEntry("/plan", "Ask agent to propose a plan before acting", "/plan <goal>"),
         SlashCommandEntry("/rules", "Show pinned COMPANY_RULES.md toggles", "/rules"),
+        SlashCommandEntry("/compress", "Manually compact the active run context", "/compress"),
+        SlashCommandEntry("/usage", "Show context %, cached %, tokens, and run cost", "/usage"),
         SlashCommandEntry("/board", "Summarize persistent Kanban board cards", "/board"),
         SlashCommandEntry("/selftest", "Open or run the 12-task agent self-test suite", "/selftest"),
         SlashCommandEntry("/help", "List all available slash commands", "/help")

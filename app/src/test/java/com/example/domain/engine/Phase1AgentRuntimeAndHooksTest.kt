@@ -387,6 +387,42 @@ class Phase1AgentRuntimeAndHooksTest {
     }
 
     @Test
+    fun lengthCutoffWithPartialToolCall_discardsPartialCallAndPromptsChunkedAppend() = runTest {
+        val calls = AtomicInteger(0)
+        var secondPromptTexts = emptyList<String>()
+        var executedTools = 0
+        val provider = fakeLlm { req ->
+            flow {
+                val n = calls.incrementAndGet()
+                if (n == 1) {
+                    emit(StreamEvent.ToolCall("partial_1", "file.write", """{"path":"big.txt","content":"truncated"""))
+                    emit(StreamEvent.Done("length"))
+                } else {
+                    secondPromptTexts = req.messages.flatMap { m -> m.parts.filterIsInstance<Part.Text>().map { it.text } }
+                    emit(StreamEvent.TextDelta("Written in chunks."))
+                    emit(StreamEvent.Done("stop"))
+                }
+            }
+        }
+        val executor = object : AgentToolExecutor {
+            override suspend fun getAllowedTools(employee: EmployeeEntity, projectId: String) = listOf(
+                ToolSpec("file.write", "Write file", """{"type":"object"}""")
+            )
+            override suspend fun executeTool(projectId: String, taskId: String, employee: EmployeeEntity, call: Part.ToolCall): ToolExecutionOutcome {
+                executedTools++
+                return ToolExecutionOutcome("workspace", "ok", true)
+            }
+        }
+
+        val events = buildRuntime(provider, executor).run(
+            RunSpec(employee = employee, goal = "Create output", mode = RunMode.DM)
+        ).toList()
+        assertEquals(0, executedTools)
+        assertTrue(secondPromptTexts.any { it.contains("cut off") && it.contains("append=true") })
+        assertEquals("Written in chunks.", events.filterIsInstance<AgentEvent.Completed>().first().finalAnswer)
+    }
+
+    @Test
     fun preToolUse_blocksHardDenyAndTriggersApprovalForShellWhenToggleOn() = runTest {
         val deny = hookEngine.preToolUse(
             runId = "r_shell", projectId = null, taskId = null, employee = employee,

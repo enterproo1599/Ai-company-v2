@@ -1,0 +1,9 @@
+{
+  "id": "learning-skill-lookup",
+  "title": "Check available skills before acting",
+  "tag": "learning",
+  "prompt": "Search for deferred skill tools via tool.search if needed, list skills, and summarize in skills_note.md.",
+  "checks": [
+    { "type": "file_exists", "path": "skills_note.md" }
+  ]
+}

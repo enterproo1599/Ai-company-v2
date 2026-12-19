@@ -44,3 +44,7 @@
 
 # Keep domain DTOs referenced reflectively
 -keep class com.example.domain.models.** { *; }
+-keep class com.example.domain.usecases.NlScheduleProposal { *; }
+-keep class com.example.data.bridge.** { *; }
+-keep class com.example.data.mcp.** { *; }
+-keep class com.example.data.hermes.** { *; }

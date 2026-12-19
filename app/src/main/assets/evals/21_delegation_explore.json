@@ -1,0 +1,14 @@
+{
+  "id": "delegation-explore-report",
+  "title": "Concise exploration summary",
+  "tag": "delegation",
+  "prompt": "Inspect the workspace layout using file.glob and produce a concise architecture note (<400 words) in arch.md.",
+  "seed": [
+    { "path": "app/main.kt", "content": "fun main() = println(\"ok\")" },
+    { "path": "app/helper.kt", "content": "fun helper() = 42" }
+  ],
+  "checks": [
+    { "type": "file_exists", "path": "arch.md" },
+    { "type": "regex_in_file", "path": "arch.md", "pattern": "main\\.kt" }
+  ]
+}

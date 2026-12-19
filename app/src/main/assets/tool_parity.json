@@ -36,6 +36,7 @@
     { "id": "T32", "tools": ["board.list", "board.create", "board.update", "board.move"], "safetyTier": 1, "timeoutSec": 15, "status": "ACTIVE", "phase": 6 },
     { "id": "T33", "tools": ["provider.presets"], "safetyTier": 0, "timeoutSec": 10, "status": "EXCLUDED_NON_TOOL", "note": "ProviderPresets + instant top-bar switcher", "phase": 0 },
     { "id": "T34", "tools": ["doc.create"], "safetyTier": 1, "timeoutSec": 60, "status": "ACTIVE", "phase": 2 },
+    { "id": "T35", "tools": ["workspace.rewind"], "safetyTier": 1, "timeoutSec": 20, "status": "ACTIVE", "phase": 6 },
     { "id": "T-CORE-1", "tools": ["task.complete"], "safetyTier": 0, "timeoutSec": 10, "status": "ACTIVE", "phase": 1 },
     { "id": "T-CORE-2", "tools": ["project.create"], "safetyTier": 1, "timeoutSec": 20, "status": "ACTIVE", "phase": 3 },
     { "id": "T-CORE-3", "tools": ["knowledge.search", "calc.eval", "calc.stats", "device.list_dir", "device.read_file", "device.write_file", "org.propose_hire", "project.change_request"], "safetyTier": 0, "timeoutSec": 20, "status": "ACTIVE", "phase": 1 }

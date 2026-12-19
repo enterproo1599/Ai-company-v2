@@ -246,17 +246,51 @@ class AnthropicProvider(
             put("temperature", request.temperature)
             put("stream", stream)
             if (systemText.isNotEmpty()) {
-                put("system", systemText)
+                val splitMarker = "\n\n## 6. RUNTIME FACTS"
+                val splitIdx = systemText.indexOf(splitMarker)
+                if (splitIdx > 0 && splitIdx >= MIN_CACHEABLE_CHARS) {
+                    val staticPart = systemText.substring(0, splitIdx)
+                    val dynamicPart = systemText.substring(splitIdx + 2)
+                    put("system", buildJsonArray {
+                        add(buildJsonObject {
+                            put("type", "text")
+                            put("text", staticPart)
+                            put("cache_control", buildJsonObject { put("type", "ephemeral") })
+                        })
+                        if (dynamicPart.isNotBlank()) {
+                            add(buildJsonObject {
+                                put("type", "text")
+                                put("text", dynamicPart)
+                            })
+                        }
+                    })
+                } else if (systemText.length >= MIN_CACHEABLE_CHARS) {
+                    put("system", buildJsonArray {
+                        add(buildJsonObject {
+                            put("type", "text")
+                            put("text", systemText)
+                            put("cache_control", buildJsonObject { put("type", "ephemeral") })
+                        })
+                    })
+                } else {
+                    put("system", systemText)
+                }
             }
             if (request.tools.isNotEmpty() && capabilities.toolCalling) {
+                val sortedTools = request.tools.sortedBy { it.name }
+                val toolsJsonLen = sortedTools.sumOf { it.name.length + it.description.length + it.jsonSchema.length }
+                val cacheTools = toolsJsonLen >= MIN_CACHEABLE_CHARS
                 put("tools", buildJsonArray {
-                    request.tools.forEach { spec ->
+                    sortedTools.forEachIndexed { idx, spec ->
                         add(buildJsonObject {
                             put("name", spec.name)
                             put("description", spec.description)
                             val schemaEl = runCatching { json.parseToJsonElement(spec.jsonSchema) }
                                 .getOrElse { buildJsonObject { put("type", "object") } }
                             put("input_schema", schemaEl)
+                            if (cacheTools && idx == sortedTools.lastIndex) {
+                                put("cache_control", buildJsonObject { put("type", "ephemeral") })
+                            }
                         })
                     }
                 })
@@ -332,5 +366,6 @@ class AnthropicProvider(
     companion object {
         const val ANTHROPIC_VERSION = "2023-06-01"
         const val DEFAULT_MAX_TOKENS = 4096
+        const val MIN_CACHEABLE_CHARS = 4_096
     }
 }

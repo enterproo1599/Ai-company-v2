@@ -70,4 +70,16 @@ class AuditLogViewModel(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = AuditAndUsageUiState()
     )
+
+    fun exportAuditLogText(): String = buildString {
+        appendLine("timestamp,actor,action,detail")
+        uiState.value.auditLogs.forEach { row ->
+            val safeDetail = com.example.domain.engine.HookEngine.redactSecrets(row.detail)
+                .replace("\"", "\"\"")
+                .replace('\n', ' ')
+            val safeAction = row.action.replace("\"", "\"\"")
+            val safeActor = row.actor.replace("\"", "\"\"")
+            appendLine("${row.createdAt},\"$safeActor\",\"$safeAction\",\"$safeDetail\"")
+        }
+    }
 }

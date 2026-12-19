@@ -100,7 +100,7 @@ class AppDatabaseMigrationTest {
 
         // Open with Room v3 + MIGRATION_1_2 + MIGRATION_2_3; Room validates every table, column, FK, index, and FTS4 table.
         val migratedDb = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
-            .addMigrations(AppDatabaseMigrations.MIGRATION_1_2, AppDatabaseMigrations.MIGRATION_2_3, AppDatabaseMigrations.MIGRATION_3_4, AppDatabaseMigrations.MIGRATION_4_5)
+            .addMigrations(AppDatabaseMigrations.MIGRATION_1_2, AppDatabaseMigrations.MIGRATION_2_3, AppDatabaseMigrations.MIGRATION_3_4, AppDatabaseMigrations.MIGRATION_4_5, AppDatabaseMigrations.MIGRATION_5_6)
             .allowMainThreadQueries()
             .build()
 
@@ -126,7 +126,7 @@ class AppDatabaseMigrationTest {
         dbFile.delete()
 
         val db1 = Room.databaseBuilder(context, AppDatabase::class.java, "persistence-test.db")
-            .addMigrations(AppDatabaseMigrations.MIGRATION_1_2, AppDatabaseMigrations.MIGRATION_2_3, AppDatabaseMigrations.MIGRATION_3_4, AppDatabaseMigrations.MIGRATION_4_5)
+            .addMigrations(AppDatabaseMigrations.MIGRATION_1_2, AppDatabaseMigrations.MIGRATION_2_3, AppDatabaseMigrations.MIGRATION_3_4, AppDatabaseMigrations.MIGRATION_4_5, AppDatabaseMigrations.MIGRATION_5_6)
             .allowMainThreadQueries()
             .build()
 
@@ -195,7 +195,7 @@ class AppDatabaseMigrationTest {
         db1.close()
 
         val db2 = Room.databaseBuilder(context, AppDatabase::class.java, "persistence-test.db")
-            .addMigrations(AppDatabaseMigrations.MIGRATION_1_2, AppDatabaseMigrations.MIGRATION_2_3, AppDatabaseMigrations.MIGRATION_3_4, AppDatabaseMigrations.MIGRATION_4_5)
+            .addMigrations(AppDatabaseMigrations.MIGRATION_1_2, AppDatabaseMigrations.MIGRATION_2_3, AppDatabaseMigrations.MIGRATION_3_4, AppDatabaseMigrations.MIGRATION_4_5, AppDatabaseMigrations.MIGRATION_5_6)
             .allowMainThreadQueries()
             .build()
 
@@ -220,7 +220,7 @@ class AppDatabaseMigrationTest {
         dbFile.delete()
 
         val db1 = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
-            .addMigrations(AppDatabaseMigrations.MIGRATION_1_2, AppDatabaseMigrations.MIGRATION_2_3, AppDatabaseMigrations.MIGRATION_3_4, AppDatabaseMigrations.MIGRATION_4_5)
+            .addMigrations(AppDatabaseMigrations.MIGRATION_1_2, AppDatabaseMigrations.MIGRATION_2_3, AppDatabaseMigrations.MIGRATION_3_4, AppDatabaseMigrations.MIGRATION_4_5, AppDatabaseMigrations.MIGRATION_5_6)
             .allowMainThreadQueries()
             .build()
 
@@ -252,7 +252,7 @@ class AppDatabaseMigrationTest {
         db1.close()
 
         val db2 = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
-            .addMigrations(AppDatabaseMigrations.MIGRATION_1_2, AppDatabaseMigrations.MIGRATION_2_3, AppDatabaseMigrations.MIGRATION_3_4, AppDatabaseMigrations.MIGRATION_4_5)
+            .addMigrations(AppDatabaseMigrations.MIGRATION_1_2, AppDatabaseMigrations.MIGRATION_2_3, AppDatabaseMigrations.MIGRATION_3_4, AppDatabaseMigrations.MIGRATION_4_5, AppDatabaseMigrations.MIGRATION_5_6)
             .allowMainThreadQueries()
             .build()
 
@@ -279,7 +279,8 @@ class AppDatabaseMigrationTest {
                 AppDatabaseMigrations.MIGRATION_1_2,
                 AppDatabaseMigrations.MIGRATION_2_3,
                 AppDatabaseMigrations.MIGRATION_3_4,
-                AppDatabaseMigrations.MIGRATION_4_5
+                AppDatabaseMigrations.MIGRATION_4_5,
+                AppDatabaseMigrations.MIGRATION_5_6
             )
             .allowMainThreadQueries()
             .build()
@@ -340,7 +341,8 @@ class AppDatabaseMigrationTest {
                 AppDatabaseMigrations.MIGRATION_1_2,
                 AppDatabaseMigrations.MIGRATION_2_3,
                 AppDatabaseMigrations.MIGRATION_3_4,
-                AppDatabaseMigrations.MIGRATION_4_5
+                AppDatabaseMigrations.MIGRATION_4_5,
+                AppDatabaseMigrations.MIGRATION_5_6
             )
             .allowMainThreadQueries()
             .build()
@@ -351,5 +353,106 @@ class AppDatabaseMigrationTest {
         assertEquals("Audit tools", db2.agentV5Dao().getKanbanCard("card_1")?.title)
         db2.close()
         dbFile.delete()
+    }
+
+    @Test
+    fun migrate5To6_preservesV5Rows_appliesDefaults_andPopulatesSessionFts() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "migration-test-v5-to-v6.db"
+        context.getDatabasePath(dbName).delete()
+
+        val schemaStream = javaClass.classLoader!!
+            .getResourceAsStream("com.example.data.room.AppDatabase/5.json")
+        assertNotNull("Expected exported v5 schema 5.json in test resources", schemaStream)
+        val schemaJson = Json.parseToJsonElement(schemaStream!!.bufferedReader().readText()).jsonObject
+        val entities = schemaJson["database"]!!.jsonObject["entities"]!!.jsonArray
+
+        val v5OpenHelper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(object : SupportSQLiteOpenHelper.Callback(5) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        entities.forEach { entityEl ->
+                            val entityObj = entityEl.jsonObject
+                            val tableName = entityObj["tableName"]!!.jsonPrimitive.content
+                            val createSql = entityObj["createSql"]!!.jsonPrimitive.content
+                                .replace("\${TABLE_NAME}", tableName)
+                            db.execSQL(createSql)
+                            entityObj["indices"]?.jsonArray?.forEach { idxEl ->
+                                val idxSql = idxEl.jsonObject["createSql"]!!.jsonPrimitive.content
+                                    .replace("\${TABLE_NAME}", tableName)
+                                db.execSQL(idxSql)
+                            }
+                            entityObj["contentSyncTriggers"]?.jsonArray?.forEach { trigEl ->
+                                db.execSQL(trigEl.jsonPrimitive.content)
+                            }
+                        }
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+
+        v5OpenHelper.writableDatabase.apply {
+            execSQL("INSERT INTO departments (id, name, nameAr, charter, kpis) VALUES ('d1', 'Exec', 'التنفيذي', 'Lead', 'OK')")
+            execSQL(
+                """
+                INSERT INTO employees (
+                    id, departmentId, name, nameAr, avatarSeed, title, titleAr, bio, experienceYears,
+                    expertiseJson, personality, commStyle, authority, allowedToolsJson, temperature, rolePrompt, status
+                ) VALUES (
+                    'e1', 'd1', 'Tariq', 'طارق', 'seed', 'CEO', 'المدير', 'Bio', 10,
+                    '[]', 'Calm', 'Brief', 'All', '[]', 0.4, 'Lead', 'ACTIVE'
+                )
+                """.trimIndent()
+            )
+            execSQL(
+                """
+                INSERT INTO messages (id, scope, scopeId, authorId, content, createdAt)
+                VALUES ('m1', 'OPS', 'proj_jeddah', 'e1', 'Approved Jeddah logistics rollout budget 95000 SAR', 1000)
+                """.trimIndent()
+            )
+            execSQL(
+                """
+                INSERT INTO run_checkpoints (
+                    id, mode, employeeId, goal, acceptanceCriteria, historyJson, traceJson, stateBlock,
+                    stepReached, totalInTokens, totalOutTokens, totalCostUsd, pauseReason, status, createdAt, updatedAt
+                ) VALUES (
+                    'cp_v5', 'SOLO', 'e1', 'Check rollout', '', '[]', '[]', '', 4, 100, 50, 0.01, 'Pause', 'PAUSED', 1000, 1000
+                )
+                """.trimIndent()
+            )
+            close()
+        }
+        v5OpenHelper.close()
+
+        val db6 = Room.databaseBuilder(context, AppDatabase::class.java, dbName)
+            .addMigrations(AppDatabaseMigrations.MIGRATION_5_6)
+            .allowMainThreadQueries()
+            .build()
+
+        val emp = db6.organizationDao().getEmployee("e1")
+        assertNotNull(emp)
+        assertEquals("NATIVE", emp!!.engine)
+        assertEquals(false, emp.hermesTrusted)
+
+        val cp = db6.agentV5Dao().getCheckpoint("cp_v5")
+        assertNotNull(cp)
+        assertEquals("NATIVE", cp!!.engine)
+        assertEquals(0, cp.compactions)
+        assertEquals(0, cp.cacheReadTokens)
+
+        // FTS4 backfilled from messages during MIGRATION_5_6
+        val ftsHits = db6.v6Dao().searchSessionFts("Jeddah*", 5)
+        assertEquals(1, ftsHits.size)
+        assertTrue(ftsHits.first().content.contains("95000"))
+
+        // Verify new v6 tables work
+        db6.v6Dao().upsertNudgeState(com.example.data.room.entity.NudgeStateEntity("reflection_completed_runs", 3, 2000L))
+        assertEquals(3, db6.v6Dao().getNudgeState("reflection_completed_runs")?.counter)
+
+        db6.close()
+        context.getDatabasePath(dbName).delete()
     }
 }

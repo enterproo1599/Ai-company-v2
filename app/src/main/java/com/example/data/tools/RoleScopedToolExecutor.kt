@@ -882,14 +882,29 @@ class RoleScopedToolExecutor(
                 jsonSchema = """{"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}"""
             ),
             ToolSpec(
+                name = RoleToolCatalog.SKILL_VIEW,
+                description = "View the full SKILL.md body and recent reliability warnings for a named skill.",
+                jsonSchema = """{"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}"""
+            ),
+            ToolSpec(
+                name = RoleToolCatalog.SKILL_PATCH,
+                description = "Patch a specific snippet inside an existing skill playbook and save the prior version for rollback.",
+                jsonSchema = """{"type":"object","properties":{"name":{"type":"string"},"find":{"type":"string"},"replace":{"type":"string"},"reason":{"type":"string"}},"required":["name","find","replace"]}"""
+            ),
+            ToolSpec(
+                name = RoleToolCatalog.SKILL_CREATE,
+                description = "Create a new validated SKILL.md playbook with steps and verification.",
+                jsonSchema = """{"type":"object","properties":{"name":{"type":"string"},"description":{"type":"string"},"category":{"type":"string"},"markdown_body":{"type":"string"}},"required":["name","description","markdown_body"]}"""
+            ),
+            ToolSpec(
                 name = RoleToolCatalog.SKILL_MANAGE,
                 description = "Create or patch a reusable SKILL.md playbook after verifying a procedure.",
                 jsonSchema = """{"type":"object","properties":{"action":{"type":"string","enum":["create","patch","toggle"]},"name":{"type":"string"},"description":{"type":"string"},"category":{"type":"string"},"markdown_body":{"type":"string"}},"required":["action","name"]}"""
             ),
             ToolSpec(
                 name = RoleToolCatalog.DELEGATE_TASK,
-                description = "Delegate isolated parallel subtasks onto the DAG scheduler and return verified child outputs.",
-                jsonSchema = """{"type":"object","properties":{"tasks":{"type":"array","items":{"type":"object","properties":{"title":{"type":"string"},"goal":{"type":"string"},"employee_id":{"type":"string"}},"required":["title","goal"]}}},"required":["tasks"]}"""
+                description = "Delegate isolated parallel sub-agents (agent_type: explore=read-only <=400 words, plan=read-only planner, general=full worker minus delegate) and return only their final reports.",
+                jsonSchema = """{"type":"object","properties":{"tasks":{"type":"array","items":{"type":"object","properties":{"title":{"type":"string"},"goal":{"type":"string"},"employee_id":{"type":"string"},"agent_type":{"type":"string","enum":["explore","plan","general"]}},"required":["title","goal"]}}},"required":["tasks"]}"""
             ),
             ToolSpec(
                 name = RoleToolCatalog.CRON_MANAGE,

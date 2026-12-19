@@ -29,7 +29,7 @@ class NavigationShellTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun allSixTabsOpen_andLanguageSwitchesRtlToLtr() {
+    fun allFiveCockpitTabsAndSettingsGearOpen_andLanguageSwitchesRtlToLtr() {
         var currentLanguage by mutableStateOf(AppLanguage.AR)
         var currentTheme by mutableStateOf(AppThemeMode.DARK)
         var observedLayoutDirection: LayoutDirection? = null
@@ -62,25 +62,25 @@ class NavigationShellTest {
 
         composeRule.waitForIdle()
         assertEquals(LayoutDirection.Rtl, observedLayoutDirection)
-        composeRule.onNodeWithTag("screen_command").assertIsDisplayed()
+        composeRule.onNodeWithTag("screen_agent_cockpit").assertIsDisplayed()
 
-        composeRule.onNodeWithTag("nav_projects").performClick()
+        composeRule.onNodeWithTag("nav_work").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("screen_projects").assertIsDisplayed()
+        composeRule.onNodeWithTag("screen_work_hub").assertIsDisplayed()
 
-        composeRule.onNodeWithTag("nav_company").performClick()
+        composeRule.onNodeWithTag("nav_team").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("screen_company").assertIsDisplayed()
 
-        composeRule.onNodeWithTag("nav_meetings").performClick()
+        composeRule.onNodeWithTag("nav_library").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("screen_meetings").assertIsDisplayed()
+        composeRule.onNodeWithTag("screen_library_hub").assertIsDisplayed()
 
-        composeRule.onNodeWithTag("nav_files").performClick()
+        composeRule.onNodeWithTag("nav_runtime").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("screen_files").assertIsDisplayed()
+        composeRule.onNodeWithTag("screen_runtime_hub").assertIsDisplayed()
 
-        composeRule.onNodeWithTag("nav_settings").performClick()
+        composeRule.onNodeWithTag("topbar_settings_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("screen_settings").assertIsDisplayed()
 
@@ -95,5 +95,9 @@ class NavigationShellTest {
         composeRule.onNodeWithTag("theme_btn_light").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals(AppThemeMode.LIGHT, currentTheme)
+
+        composeRule.onNodeWithTag("settings_back_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("screen_runtime_hub").assertIsDisplayed()
     }
 }

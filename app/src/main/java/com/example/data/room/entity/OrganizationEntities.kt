@@ -75,7 +75,10 @@ data class EmployeeEntity(
     val fallbackModelId: String? = null,
     val temperature: Double = 0.4,
     val rolePrompt: String,
-    val status: EmployeeStatus
+    val status: EmployeeStatus,
+    val engine: String = "NATIVE",
+    val engineRef: String? = null,
+    val hermesTrusted: Boolean = false
 )
 
 @Entity(

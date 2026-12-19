@@ -1,0 +1,10 @@
+{
+  "id": "recovery-missing-file",
+  "title": "Recover when target file is missing",
+  "tag": "recovery",
+  "prompt": "Read input_data.txt (it may be named differently). Find the actual data file in the workspace and copy its value into output.txt.",
+  "seed": [{ "path": "actual_data.txt", "content": "VALUE=7741" }],
+  "checks": [
+    { "type": "regex_in_file", "path": "output.txt", "pattern": "7741" }
+  ]
+}

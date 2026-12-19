@@ -76,7 +76,10 @@ fun AutomationsScreen(
     onToggleAutomation: (String, Boolean) -> Unit,
     onRunNow: (String) -> Unit,
     onDeleteAutomation: (String) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onParseNlSchedule: (String) -> Unit = {},
+    onConfirmNlSchedule: () -> Unit = {},
+    onDismissNlSchedule: () -> Unit = {}
 ) {
     val semantic = LocalSemanticColors.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -148,6 +151,71 @@ fun AutomationsScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     if (tabIndex == 0) {
+                        item(key = "nl_schedule_card") {
+                            var nlInput by remember { mutableStateOf("") }
+                            Card(
+                                shape = MaterialTheme.shapes.medium,
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "Natural-language schedule",
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
+                                    OutlinedTextField(
+                                        value = nlInput,
+                                        onValueChange = { nlInput = it },
+                                        placeholder = { Text("e.g. every weekday at 9 send me a news digest on Telegram") },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth().testTag("nl_schedule_input")
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End
+                                    ) {
+                                        Button(
+                                            enabled = nlInput.isNotBlank() && !uiState.isParsingNl,
+                                            onClick = { onParseNlSchedule(nlInput) },
+                                            modifier = Modifier.testTag("nl_schedule_parse_btn")
+                                        ) {
+                                            Text(if (uiState.isParsingNl) "Parsing..." else "Preview cron")
+                                        }
+                                    }
+                                    uiState.nlProposal?.let { prop ->
+                                        Surface(
+                                            shape = MaterialTheme.shapes.small,
+                                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                                            modifier = Modifier.fillMaxWidth().testTag("nl_schedule_preview")
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Text(prop.humanSummary, style = MaterialTheme.typography.labelLarge)
+                                                Text("Cron: ${prop.cronExpression} • Delivery: ${prop.deliveryTarget}", style = MaterialTheme.typography.labelSmall)
+                                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    Button(
+                                                        onClick = {
+                                                            onConfirmNlSchedule()
+                                                            nlInput = ""
+                                                        },
+                                                        modifier = Modifier.testTag("nl_schedule_confirm_btn")
+                                                    ) {
+                                                        Text("Confirm")
+                                                    }
+                                                    TextButton(onClick = onDismissNlSchedule) {
+                                                        Text(strings.cancelBtn)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         if (uiState.automations.isEmpty()) {
                             item {
                                 Card(
@@ -320,7 +388,7 @@ fun AutomationsScreen(
                     }
                     Text(strings.automationsDeliveryLabel, style = MaterialTheme.typography.labelSmall)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("NOTIFICATION", "FILE", "TELEGRAM", "BRIDGE").forEach { target ->
+                        listOf("IN_APP", "NOTIFICATION", "TELEGRAM", "FILE", "BRIDGE").forEach { target ->
                             FilterChip(
                                 selected = delivery == target,
                                 onClick = { delivery = target },

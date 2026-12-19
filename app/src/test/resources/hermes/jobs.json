@@ -1,0 +1,12 @@
+{
+  "jobs": [
+    {
+      "id": "job_daily_digest",
+      "name": "Daily Repo Digest",
+      "schedule": "0 9 * * *",
+      "enabled": true,
+      "last_run_at": "2026-12-18T09:00:00Z",
+      "last_status": "ok"
+    }
+  ]
+}

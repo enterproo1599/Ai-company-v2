@@ -63,7 +63,7 @@ enum class RoleCapabilityProfile(val allowedTools: Set<String>) {
             val id = employeeId.lowercase()
             val t = title.lowercase()
             return when {
-                id in setOf("emp_ceo", "emp_coo", "emp_pmo", "emp_cqo") || t.contains("chief") || t.contains("director") || t.contains("head") -> EXECUTIVE
+                id in setOf("emp_ceo", "emp_coo", "emp_pmo", "emp_cqo") || t.contains("chief") || t.contains("ceo") || t.contains("founder") || t.contains("director") || t.contains("head") -> EXECUTIVE
                 t.contains("engineer") || t.contains("developer") || t.contains("architect") || t.contains("qa") || t.contains("security") || t.contains("devops") -> ENGINEER
                 t.contains("ops") || t.contains("operator") || t.contains("support") -> OPERATOR
                 t.contains("analyst") || t.contains("finance") || t.contains("cfo") || t.contains("data") -> ANALYST

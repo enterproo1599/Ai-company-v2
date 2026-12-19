@@ -287,4 +287,187 @@ object AppDatabaseMigrations {
             db.execSQL("CREATE INDEX IF NOT EXISTS `index_kanban_cards_updatedAt` ON `kanban_cards` (`updatedAt`)")
         }
     }
+
+    val MIGRATION_5_6 = object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            // Alter existing tables (defaults preserve all v5 rows cleanly)
+            db.execSQL("ALTER TABLE `employees` ADD COLUMN `engine` TEXT NOT NULL DEFAULT 'NATIVE'")
+            db.execSQL("ALTER TABLE `employees` ADD COLUMN `engineRef` TEXT")
+            db.execSQL("ALTER TABLE `employees` ADD COLUMN `hermesTrusted` INTEGER NOT NULL DEFAULT 0")
+
+            db.execSQL("ALTER TABLE `run_checkpoints` ADD COLUMN `engine` TEXT NOT NULL DEFAULT 'NATIVE'")
+            db.execSQL("ALTER TABLE `run_checkpoints` ADD COLUMN `tracePath` TEXT")
+            db.execSQL("ALTER TABLE `run_checkpoints` ADD COLUMN `cacheReadTokens` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE `run_checkpoints` ADD COLUMN `cacheWriteTokens` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE `run_checkpoints` ADD COLUMN `compactions` INTEGER NOT NULL DEFAULT 0")
+
+            // Learning Inbox events
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `learning_events` (
+                    `id` TEXT NOT NULL,
+                    `runId` TEXT NOT NULL,
+                    `kind` TEXT NOT NULL,
+                    `status` TEXT NOT NULL,
+                    `payloadJson` TEXT NOT NULL,
+                    `risk` TEXT NOT NULL,
+                    `createdAt` INTEGER NOT NULL,
+                    `appliedAt` INTEGER,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_learning_events_status` ON `learning_events` (`status`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_learning_events_runId` ON `learning_events` (`runId`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_learning_events_kind_status` ON `learning_events` (`kind`, `status`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_learning_events_createdAt` ON `learning_events` (`createdAt`)")
+
+            // Skill versions & stats
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `skill_versions` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    `skillId` TEXT NOT NULL,
+                    `version` TEXT NOT NULL,
+                    `body` TEXT NOT NULL,
+                    `changeNote` TEXT NOT NULL,
+                    `createdBy` TEXT NOT NULL,
+                    `createdAt` INTEGER NOT NULL
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_skill_versions_skillId_createdAt` ON `skill_versions` (`skillId`, `createdAt`)")
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `skill_stats` (
+                    `skillId` TEXT NOT NULL,
+                    `uses` INTEGER NOT NULL,
+                    `successes` INTEGER NOT NULL,
+                    `failures` INTEGER NOT NULL,
+                    `consecutiveFailures` INTEGER NOT NULL,
+                    `lastUsedAt` INTEGER NOT NULL,
+                    `needsReview` INTEGER NOT NULL,
+                    PRIMARY KEY(`skillId`)
+                )
+                """.trimIndent()
+            )
+
+            // Persisted reflection nudge counter
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `nudge_state` (
+                    `key` TEXT NOT NULL,
+                    `counter` INTEGER NOT NULL,
+                    `lastAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`key`)
+                )
+                """.trimIndent()
+            )
+
+            // Standalone FTS4 index for cross-session recall (messages + run summaries)
+            db.execSQL(
+                "CREATE VIRTUAL TABLE IF NOT EXISTS `session_fts` USING FTS4(`runId` TEXT NOT NULL, `kind` TEXT NOT NULL, `title` TEXT NOT NULL, `content` TEXT NOT NULL, `createdAtIso` TEXT NOT NULL)"
+            )
+            db.execSQL(
+                "INSERT INTO `session_fts` (`runId`, `kind`, `title`, `content`, `createdAtIso`) SELECT `scopeId`, 'MESSAGE', `authorId`, `content`, CAST(`createdAt` AS TEXT) FROM `messages`"
+            )
+
+            // Eval runs & model reliability
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `eval_runs` (
+                    `id` TEXT NOT NULL,
+                    `scenarioId` TEXT NOT NULL,
+                    `category` TEXT NOT NULL,
+                    `providerId` TEXT NOT NULL,
+                    `modelId` TEXT NOT NULL,
+                    `passed` INTEGER NOT NULL,
+                    `steps` INTEGER NOT NULL,
+                    `toolCalls` INTEGER NOT NULL,
+                    `toolParseFailures` INTEGER NOT NULL,
+                    `compactions` INTEGER NOT NULL,
+                    `costUsd` REAL NOT NULL,
+                    `durationMs` INTEGER NOT NULL,
+                    `checksJson` TEXT NOT NULL,
+                    `skippedReason` TEXT,
+                    `tracePath` TEXT,
+                    `createdAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_eval_runs_scenarioId` ON `eval_runs` (`scenarioId`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_eval_runs_modelId` ON `eval_runs` (`modelId`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_eval_runs_createdAt` ON `eval_runs` (`createdAt`)")
+
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `model_reliability` (
+                    `id` TEXT NOT NULL,
+                    `providerId` TEXT NOT NULL,
+                    `modelId` TEXT NOT NULL,
+                    `filesCodePassRate` REAL,
+                    `nativeToolSuccessRate` REAL,
+                    `repairRate` REAL,
+                    `totalEvalRuns` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_model_reliability_providerId_modelId` ON `model_reliability` (`providerId`, `modelId`)")
+
+            // Runtime facts cache
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `runtime_facts` (
+                    `backend` TEXT NOT NULL,
+                    `os` TEXT NOT NULL,
+                    `pythonVersion` TEXT,
+                    `nodeVersion` TEXT,
+                    `gitVersion` TEXT,
+                    `pipVersion` TEXT,
+                    `diskFreeMb` INTEGER,
+                    `sidecarVersion` TEXT,
+                    `internetOk` INTEGER NOT NULL,
+                    `probedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`backend`)
+                )
+                """.trimIndent()
+            )
+
+            // Hermes servers (for Phase G)
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `hermes_servers` (
+                    `id` TEXT NOT NULL,
+                    `name` TEXT NOT NULL,
+                    `baseUrl` TEXT NOT NULL,
+                    `tokenKeyAlias` TEXT,
+                    `enabled` INTEGER NOT NULL,
+                    `lastStatus` TEXT NOT NULL,
+                    `lastCheckedAt` INTEGER,
+                    `createdAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_hermes_servers_enabled` ON `hermes_servers` (`enabled`)")
+
+            // Telegram inbound state (for Phase I)
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `telegram_state` (
+                    `id` TEXT NOT NULL,
+                    `enabled` INTEGER NOT NULL,
+                    `lastOffset` INTEGER NOT NULL,
+                    `allowlistedChatIdsJson` TEXT NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent()
+            )
+        }
+    }
 }

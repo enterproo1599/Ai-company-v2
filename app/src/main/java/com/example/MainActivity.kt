@@ -34,6 +34,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.domain.models.RouteScopeKind
 import com.example.ui.AiCompanyShell
+import com.example.ui.CockpitExtras
 import com.example.ui.MainViewModel
 import com.example.ui.screens.AuditLogViewModel
 import com.example.ui.screens.AutomationsViewModel
@@ -41,11 +42,14 @@ import com.example.ui.screens.CommandViewModel
 import com.example.ui.screens.CompanyViewModel
 import com.example.ui.screens.EmployeeDmViewModel
 import com.example.ui.screens.FilesViewModel
+import com.example.ui.screens.HermesServersViewModel
+import com.example.ui.screens.LearningInboxViewModel
 import com.example.ui.screens.MeetingsViewModel
 import com.example.ui.screens.OperationsViewModel
 import com.example.ui.screens.PlanReviewViewModel
 import com.example.ui.screens.PlaygroundViewModel
 import com.example.ui.screens.RoutingViewModel
+import com.example.ui.screens.RuntimeSetupViewModel
 import com.example.ui.screens.SettingsViewModel
 import com.example.ui.screens.SkillsViewModel
 import com.example.ui.screens.TerminalViewModel
@@ -88,8 +92,26 @@ class MainActivity : FragmentActivity() {
         prompt.authenticate(info)
     }
 
+    private val pendingSharedPrompt = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+
+    private fun captureShareIntent(incoming: android.content.Intent?) {
+        val wsRoot = java.io.File(filesDir, "ai_company_workspace")
+        val payload = com.example.ui.ShareIntentParser.parse(incoming, contentResolver, wsRoot) ?: return
+        val prompt = payload.toSoloPrompt()
+        if (prompt.isNotBlank()) {
+            pendingSharedPrompt.value = prompt
+        }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        captureShareIntent(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        captureShareIntent(intent)
         enableEdgeToEdge()
         setContent {
             val mainViewModel: MainViewModel = koinViewModel()
@@ -107,6 +129,9 @@ class MainActivity : FragmentActivity() {
             val skillsViewModel: SkillsViewModel = koinViewModel()
             val automationsViewModel: AutomationsViewModel = koinViewModel()
             val terminalViewModel: TerminalViewModel = koinViewModel()
+            val learningInboxViewModel: LearningInboxViewModel = koinViewModel()
+            val runtimeSetupViewModel: RuntimeSetupViewModel = koinViewModel()
+            val hermesServersViewModel: HermesServersViewModel = koinViewModel()
 
             val uiState by mainViewModel.uiState.collectAsStateWithLifecycle()
             val dashboardState by settingsViewModel.dashboardState.collectAsStateWithLifecycle()
@@ -123,11 +148,33 @@ class MainActivity : FragmentActivity() {
             val skillsState by skillsViewModel.uiState.collectAsStateWithLifecycle()
             val automationsState by automationsViewModel.uiState.collectAsStateWithLifecycle()
             val terminalState by terminalViewModel.uiState.collectAsStateWithLifecycle()
+            val learningInboxState by learningInboxViewModel.uiState.collectAsStateWithLifecycle()
+            val runtimeSetupState by runtimeSetupViewModel.uiState.collectAsStateWithLifecycle()
+            val hermesServersState by hermesServersViewModel.uiState.collectAsStateWithLifecycle()
+            val cockpitExtras = buildCockpitExtras(
+                companyViewModel = companyViewModel,
+                dmViewModel = dmViewModel,
+                learningInboxState = learningInboxState,
+                learningInboxViewModel = learningInboxViewModel,
+                runtimeSetupState = runtimeSetupState,
+                runtimeSetupViewModel = runtimeSetupViewModel,
+                hermesServersState = hermesServersState,
+                hermesServersViewModel = hermesServersViewModel
+            )
 
             var isSessionUnlocked by remember { mutableStateOf(false) }
             var authError by remember { mutableStateOf<String?>(null) }
             val strings = rememberAppStrings(uiState.language)
             val biometricEnabled = dashboardState.limitsConfig.biometricLockEnabled
+
+            val pendingShare by pendingSharedPrompt.collectAsStateWithLifecycle()
+            LaunchedEffect(pendingShare) {
+                val prompt = pendingShare ?: return@LaunchedEffect
+                pendingSharedPrompt.value = null
+                dmViewModel.openEmployee("emp_ceo")
+                dmViewModel.selectMode("SOLO")
+                dmViewModel.sendMessage(prompt, uiState.language)
+            }
 
             LaunchedEffect(biometricEnabled) {
                 if (biometricEnabled && !isSessionUnlocked) {
@@ -353,6 +400,9 @@ class MainActivity : FragmentActivity() {
                         onToggleAutomation = automationsViewModel::toggleAutomation,
                         onRunAutomationNow = automationsViewModel::runNow,
                         onDeleteAutomation = automationsViewModel::deleteAutomation,
+                        onParseNlSchedule = automationsViewModel::parseNaturalLanguageSchedule,
+                        onConfirmNlSchedule = automationsViewModel::confirmNaturalLanguageProposal,
+                        onDismissNlSchedule = automationsViewModel::dismissNaturalLanguageProposal,
                         termuxSetupCommands = settingsViewModel.buildTermuxSetupText(),
                         onToggleHermesSetting = settingsViewModel::setHermesBooleanSetting,
                         onMountPhoneFolder = { uri, label, ro -> settingsViewModel.mountPhoneFolder(uri, label, ro) },
@@ -374,10 +424,60 @@ class MainActivity : FragmentActivity() {
                         onTerminalInsertQuickCommand = terminalViewModel::insertQuickCommand,
                         onTerminalEnableTermux = terminalViewModel::enableTermuxExecution,
                         onTerminalRunCommand = { terminalViewModel.runCommand() },
-                        onTerminalClearHistory = terminalViewModel::clearHistory
+                        onTerminalClearHistory = terminalViewModel::clearHistory,
+                        cockpitExtras = cockpitExtras
                     )
                 }
             }
         }
     }
 }
+
+private fun buildCockpitExtras(
+    companyViewModel: CompanyViewModel,
+    dmViewModel: EmployeeDmViewModel,
+    learningInboxState: com.example.ui.screens.LearningInboxUiState,
+    learningInboxViewModel: LearningInboxViewModel,
+    runtimeSetupState: com.example.ui.screens.RuntimeSetupUiState,
+    runtimeSetupViewModel: RuntimeSetupViewModel,
+    hermesServersState: com.example.ui.screens.HermesServersUiState,
+    hermesServersViewModel: HermesServersViewModel
+): CockpitExtras = CockpitExtras(
+    onToggleHermesTrusted = companyViewModel::setHermesTrusted,
+    onSelectDmMode = dmViewModel::selectMode,
+    onToggleDmEngine = dmViewModel::toggleEngine,
+    onSteerDmRun = dmViewModel::steerRun,
+    onSafeStopDmRun = dmViewModel::safeStopRun,
+    onDmApprovalDecision = dmViewModel::decideApproval,
+    onApproveDmPlan = dmViewModel::approvePlan,
+    onDismissDmPlan = dmViewModel::dismissPlan,
+    onSelectDmClarification = dmViewModel::selectClarification,
+    onContinueWithoutRuntime = dmViewModel::continueWithoutRuntime,
+    learningInboxState = learningInboxState,
+    onLearningInboxFilterChange = learningInboxViewModel::setFilter,
+    onToggleLearningMode = learningInboxViewModel::toggleLearningMode,
+    onToggleLowCostMode = learningInboxViewModel::toggleLowCostMode,
+    onAcceptLearning = learningInboxViewModel::accept,
+    onRejectLearning = learningInboxViewModel::reject,
+    onRollbackLearning = learningInboxViewModel::rollback,
+    onLearningForgetQueryChange = learningInboxViewModel::setForgetQuery,
+    onLearningForgetSubmit = learningInboxViewModel::forgetAboutQuery,
+    runtimeSetupState = runtimeSetupState,
+    onRefreshRuntimeProbe = { runtimeSetupViewModel.refreshAll(forceProbe = true) },
+    onGenerateAndCopyRuntimeSetup = runtimeSetupViewModel::generateTokenAndBuildSetupCommand,
+    onStartRuntimePolling = runtimeSetupViewModel::startHealthPolling,
+    onStopRuntimePolling = runtimeSetupViewModel::stopHealthPolling,
+    onRunRuntimeSmokeTest = runtimeSetupViewModel::runSmokeTest,
+    onSelectRuntimeMode = runtimeSetupViewModel::selectRuntimeMode,
+    onSaveRemoteRunner = runtimeSetupViewModel::saveRemoteRunner,
+    onTestRemoteRunner = runtimeSetupViewModel::testRemoteConnection,
+    onDismissResumableRun = runtimeSetupViewModel::dismissResumableRun,
+    onRewindCheckpoint = runtimeSetupViewModel::rewindWorkspace,
+    hermesServersState = hermesServersState,
+    onSaveHermesServer = hermesServersViewModel::saveServer,
+    onTestHermesServer = hermesServersViewModel::testServer,
+    onToggleHermesServer = hermesServersViewModel::toggleEnabled,
+    onDeleteHermesServer = hermesServersViewModel::deleteServer,
+    onExportHermesSkillsZip = hermesServersViewModel::exportSkillsZip,
+    onImportHermesSkillsZip = hermesServersViewModel::importSkillsZip
+)

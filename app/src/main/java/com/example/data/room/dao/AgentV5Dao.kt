@@ -37,6 +37,9 @@ interface AgentV5Dao {
     @Query("SELECT * FROM run_checkpoints WHERE status = 'PAUSED' ORDER BY updatedAt DESC LIMIT :limit")
     suspend fun getPausedCheckpoints(limit: Int = 20): List<RunCheckpointEntity>
 
+    @Query("SELECT * FROM run_checkpoints WHERE status IN ('PAUSED', 'RUNNING', 'INTERRUPTED') ORDER BY updatedAt DESC LIMIT :limit")
+    suspend fun getResumableCheckpoints(limit: Int = 20): List<RunCheckpointEntity>
+
     @Query("SELECT * FROM run_checkpoints ORDER BY updatedAt DESC LIMIT :limit")
     fun observeRecentCheckpoints(limit: Int = 30): Flow<List<RunCheckpointEntity>>
 

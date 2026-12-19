@@ -288,6 +288,10 @@ class TermuxBridgeClient(
         }
     }
 
+    @Deprecated(
+        message = "Legacy v5 bridge endpoint (/v1/tools/terminal) is unverified in upstream hermes-agent API Server; use HermesHttpClient (/v1/runs) for Phase F+.",
+        level = DeprecationLevel.WARNING
+    )
     private suspend fun sendBridgeCommandOverHttp(command: String, workdir: String): Result<String> = runCatching {
         val baseUrl = (database.storageDao().getSetting(KEY_BRIDGE_URL)?.ifBlank { null } ?: DEFAULT_BRIDGE_URL).trimEnd('/')
         val token = keyVault.getKey(ALIAS_BRIDGE_TOKEN)

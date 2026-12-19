@@ -35,20 +35,31 @@ import com.example.data.room.entity.VoteEntity
 import com.example.data.room.dao.AgentV5Dao
 import com.example.data.room.dao.HermesDao
 import com.example.data.room.dao.LearningDao
+import com.example.data.room.dao.V6Dao
 import com.example.data.room.entity.AgentTodoEntity
 import com.example.data.room.entity.AutomationEntity
 import com.example.data.room.entity.AutomationRunEntity
+import com.example.data.room.entity.EvalRunEntity
+import com.example.data.room.entity.HermesServerEntity
 import com.example.data.room.entity.KanbanCardEntity
 import com.example.data.room.entity.LearnedAdaptationRuleEntity
+import com.example.data.room.entity.LearningEventEntity
 import com.example.data.room.entity.LearningTelemetryEventEntity
 import com.example.data.room.entity.McpServerEntity
+import com.example.data.room.entity.ModelReliabilityEntity
 import com.example.data.room.entity.MountedFolderEntity
+import com.example.data.room.entity.NudgeStateEntity
 import com.example.data.room.entity.OperationEventEntity
 import com.example.data.room.entity.RuleViolationEntity
 import com.example.data.room.entity.RunCheckpointEntity
+import com.example.data.room.entity.RuntimeFactsEntity
 import com.example.data.room.entity.SelfTestRunEntity
+import com.example.data.room.entity.SessionFtsEntity
 import com.example.data.room.entity.SessionMessageFtsEntity
 import com.example.data.room.entity.SkillEntity
+import com.example.data.room.entity.SkillStatsEntity
+import com.example.data.room.entity.SkillVersionEntity
+import com.example.data.room.entity.TelegramStateEntity
 
 @Database(
     entities = [
@@ -88,9 +99,19 @@ import com.example.data.room.entity.SkillEntity
         RunCheckpointEntity::class,
         RuleViolationEntity::class,
         SelfTestRunEntity::class,
-        KanbanCardEntity::class
+        KanbanCardEntity::class,
+        LearningEventEntity::class,
+        SkillVersionEntity::class,
+        SkillStatsEntity::class,
+        NudgeStateEntity::class,
+        SessionFtsEntity::class,
+        EvalRunEntity::class,
+        ModelReliabilityEntity::class,
+        RuntimeFactsEntity::class,
+        HermesServerEntity::class,
+        TelegramStateEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = true
 )
 @TypeConverters(RoomConverters::class)
@@ -103,4 +124,5 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun learningDao(): LearningDao
     abstract fun hermesDao(): HermesDao
     abstract fun agentV5Dao(): AgentV5Dao
+    abstract fun v6Dao(): V6Dao
 }

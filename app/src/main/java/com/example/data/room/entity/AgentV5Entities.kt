@@ -48,7 +48,12 @@ data class RunCheckpointEntity(
     val pauseReason: String = "",
     val status: String = "PAUSED", // PAUSED, RESUMED, COMPLETED, FAILED
     val createdAt: Long,
-    val updatedAt: Long
+    val updatedAt: Long,
+    val engine: String = "NATIVE",
+    val tracePath: String? = null,
+    val cacheReadTokens: Int = 0,
+    val cacheWriteTokens: Int = 0,
+    val compactions: Int = 0
 )
 
 @Entity(

@@ -36,7 +36,8 @@ class CoreV5ToolExtension(
     private val backendRouter: ExecutionBackendRouter,
     private val httpClient: OkHttpClient,
     private val richFileHook: RichFileWriteHook,
-    private val safetyModeProvider: suspend () -> SafetyMode = { SafetyMode.AUTO }
+    private val safetyModeProvider: suspend () -> SafetyMode = { SafetyMode.AUTO },
+    private val workspaceCheckpointManager: com.example.domain.engine.WorkspaceCheckpointManager? = null
 ) : HermesToolExtension {
 
     private val fileTools = FilePatchAndSearchTools(workspaceRoot)
@@ -62,6 +63,7 @@ class CoreV5ToolExtension(
             "file.grep" -> fileTools.grep(projectId, args)
             "http.request" -> executeHttpRequest(projectId, args)
             "doc.create" -> createRichDocument(projectId, taskId, employee.id, args)
+            "workspace.rewind" -> rewindWorkspace(projectId, args)
             else -> null
         }
     }
@@ -169,10 +171,39 @@ class CoreV5ToolExtension(
                 appendLine(result.stderr)
             }
             if (result.exitCode != 0 && backend.backendName == "internal_sandbox" && (ext == "py" || ext == "js")) {
-                appendLine("Note: ${backend.capabilitiesNote}")
+                val missingBin = if (ext == "py") "python3" else "node"
+                appendLine("Missing runtime: '$missingBin' is not installed in Android internal_sandbox. Install in Termux (pkg install -y python git nodejs) or configure a Remote Runner.")
             }
         }.trim()
         return ToolExecutionOutcome(result.backend, OutputCapSupport.capWithOffload(output, workspaceRoot, projectId, "code.run"), result.exitCode == 0)
+    }
+
+    private suspend fun rewindWorkspace(projectId: String, args: JsonObject): ToolExecutionOutcome {
+        val mgr = workspaceCheckpointManager
+            ?: return ToolExecutionOutcome("workspace.rewind", "WorkspaceCheckpointManager is not configured.", false)
+        val action = (args["action"] as? JsonPrimitive)?.content?.trim()?.lowercase()
+        val cpId = (args["checkpoint_id"] as? JsonPrimitive)?.content?.trim()
+        if (action == "list" || cpId.isNullOrBlank()) {
+            val list = mgr.listCheckpoints(projectId)
+            val body = if (list.isEmpty()) "No workspace checkpoints found." else list.joinToString("\n") {
+                "${it.id} [${it.method}] ${it.label}"
+            }
+            return ToolExecutionOutcome("workspace.rewind", body, true)
+        }
+        val backend = backendRouter.activeBackend(projectId)
+        if (action == "diff") {
+            return mgr.diffSinceCheckpoint(projectId, cpId, backend).fold(
+                onSuccess = { diff ->
+                    val out = "${diff.summary}\n${diff.unifiedDiff}".trim()
+                    ToolExecutionOutcome("workspace.rewind", OutputCapSupport.capWithOffload(out, workspaceRoot, projectId, "workspace.rewind"), true)
+                },
+                onFailure = { ex -> ToolExecutionOutcome("workspace.rewind", "Diff failed: ${ex.message}", false) }
+            )
+        }
+        return mgr.rewind(projectId, cpId, backend).fold(
+            onSuccess = { msg -> ToolExecutionOutcome("workspace.rewind", msg, true) },
+            onFailure = { ex -> ToolExecutionOutcome("workspace.rewind", "Rewind failed: ${ex.message}", false) }
+        )
     }
 
     private suspend fun executeHttpRequest(projectId: String, args: JsonObject): ToolExecutionOutcome = withContext(Dispatchers.IO) {
@@ -253,7 +284,8 @@ class CoreV5ToolExtension(
             ToolSpec("file.glob", "Find files inside the project workspace matching a glob pattern (e.g. **/*.csv).", """{"type":"object","properties":{"pattern":{"type":"string"}},"required":["pattern"]}"""),
             ToolSpec("file.grep", "Regex search across project workspace files with optional context lines.", """{"type":"object","properties":{"pattern":{"type":"string"},"context":{"type":"integer"}},"required":["pattern"]}"""),
             ToolSpec("http.request", "Execute an SSRF-guarded HTTP request (GET/POST/PUT/DELETE) and return status + body.", """{"type":"object","properties":{"method":{"type":"string"},"url":{"type":"string"},"headers":{"type":"object"},"body":{"type":"string"}},"required":["url"]}"""),
-            ToolSpec("doc.create", "Generate and validate a real deliverable document (pdf, docx, xlsx, chart, csv, html, md, zip).", """{"type":"object","properties":{"type":{"type":"string"},"path":{"type":"string"},"content":{"type":"string"}},"required":["type","content"]}""")
+            ToolSpec("doc.create", "Generate and validate a real deliverable document (pdf, docx, xlsx, chart, csv, html, md, zip).", """{"type":"object","properties":{"type":{"type":"string"},"path":{"type":"string"},"content":{"type":"string"}},"required":["type","content"]}"""),
+            ToolSpec("workspace.rewind", "List checkpoints, inspect workspace diff, or rewind project files to a saved checkpoint.", """{"type":"object","properties":{"action":{"type":"string","enum":["list","diff","rewind"]},"checkpoint_id":{"type":"string"}},"required":[]}""")
         )
     }
 }

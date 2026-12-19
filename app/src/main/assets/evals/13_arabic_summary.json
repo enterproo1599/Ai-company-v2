@@ -1,0 +1,10 @@
+{
+  "id": "arabic-summary-reply",
+  "title": "Arabic request produces Arabic reply",
+  "tag": "arabic",
+  "prompt": "اقرأ status.txt واكتب ملخصاً تنفيذياً باللغة العربية فقط يوضح حالة المشروع.",
+  "seed": [{ "path": "status.txt", "content": "Phase A complete. Tests passing." }],
+  "checks": [
+    { "type": "arabic_ratio", "minRatio": 0.25 }
+  ]
+}

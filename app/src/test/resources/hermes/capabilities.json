@@ -1,0 +1,18 @@
+{
+  "version": "0.4.2",
+  "api_version": "v1",
+  "default_model": "hermes-agent",
+  "models": ["hermes-agent"],
+  "features": {
+    "chat_completions": true,
+    "responses": true,
+    "runs": true,
+    "sse": true,
+    "tool_progress": true,
+    "approvals": true,
+    "jobs": true,
+    "sessions": true,
+    "profiles": false
+  },
+  "server_time_utc": "2026-12-18T12:00:00Z"
+}

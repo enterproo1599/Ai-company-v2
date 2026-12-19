@@ -54,6 +54,7 @@ class HookEngine(
         const val MAX_VIOLATIONS_BEFORE_PAUSE = 3
         const val OFFLOAD_THRESHOLD_CHARS = 16_000
         const val PREVIEW_LINES = 20
+        const val KEY_ALWAYS_ALLOW_PATTERNS = "hook_always_allow_patterns"
 
         private val SECRET_REGEX = Regex(
             "(?i)(sk-[a-zA-Z0-9\\-_]{16,}|nvapi-[a-zA-Z0-9\\-_]{16,}|AIza[0-9A-Za-z\\-_]{20,}|ghp_[a-zA-Z0-9]{20,}|xoxb-[a-zA-Z0-9\\-]{20,}|Bearer\\s+[A-Za-z0-9._\\-]{24,})"
@@ -78,9 +79,63 @@ class HookEngine(
         )
         private val ARABIC_CHAR_REGEX = Regex("[\\u0600-\\u06FF]")
         private val LATIN_CHAR_REGEX = Regex("[A-Za-z]")
+
+        fun redactSecrets(input: String): String =
+            SECRET_REGEX.replace(input) { "[REDACTED_SECRET]" }
     }
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+    private val runApprovedSignatures = java.util.concurrent.ConcurrentHashMap<String, MutableSet<String>>()
+
+    fun approveForRun(runId: String, callSignature: String) {
+        runApprovedSignatures.getOrPut(runId) { mutableSetOf() }.add(callSignature)
+    }
+
+    suspend fun recordAlwaysAllowPattern(pattern: String) {
+        val clean = pattern.trim()
+        if (clean.isEmpty()) return
+        val existing = getAlwaysAllowPatterns().toMutableSet()
+        existing.add(clean)
+        storageDao.putSetting(
+            com.example.data.room.entity.SettingEntity(
+                key = KEY_ALWAYS_ALLOW_PATTERNS,
+                value = existing.joinToString("\n")
+            )
+        )
+    }
+
+    suspend fun getAlwaysAllowPatterns(): Set<String> =
+        storageDao.getSetting(KEY_ALWAYS_ALLOW_PATTERNS)
+            ?.lineSequence()
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?.toSet()
+            .orEmpty()
+
+    suspend fun isCallApproved(runId: String, callSignature: String, commandOrPreview: String, extraApproved: Set<String>): Boolean {
+        if (callSignature in extraApproved) return true
+        if (runApprovedSignatures[runId]?.contains(callSignature) == true) return true
+        val patterns = getAlwaysAllowPatterns()
+        return patterns.any { pat ->
+            callSignature.equals(pat, ignoreCase = false) ||
+                (pat.length >= 3 && commandOrPreview.contains(pat, ignoreCase = false))
+        }
+    }
+
+    suspend fun recordUserDenial(
+        runId: String,
+        projectId: String?,
+        taskId: String?,
+        employeeId: String,
+        toolName: String,
+        reason: String
+    ) {
+        recordViolation(
+            runId, projectId, taskId, employeeId,
+            "PRE_TOOL_USE", "user_denied",
+            "Chairman denied '$toolName': $reason", "BLOCK"
+        )
+    }
 
     suspend fun preToolUse(
         runId: String,
@@ -112,7 +167,7 @@ class HookEngine(
         }
 
         // 2. Built-in agent control tools are always allowed
-        val alwaysAllowedControlTools = setOf("task.complete", "todo.manage", "ask_user", "plan.propose")
+        val alwaysAllowedControlTools = setOf("task.complete", "todo.manage", "ask_user", "plan.propose", "tool.search", "company.handbook.read")
         if (toolName !in alwaysAllowedControlTools && allowedToolNames.isNotEmpty() && toolName !in allowedToolNames) {
             recordViolation(runId, projectId, taskId, employee.id, "PRE_TOOL_USE", "role_profile_denied",
                 "Employee ${employee.name} is not permitted to call '$toolName'.", "BLOCK")
@@ -183,7 +238,7 @@ class HookEngine(
                     "Command flagged by ThreatScanner: $findingText", "BLOCK")
                 return PreToolVerdict.Deny("threat_scanner_shell", "Command blocked by ThreatScanner: $findingText")
             }
-            if (callSig !in approvedCallSignatures) {
+            if (!isCallApproved(runId, callSig, cmd, approvedCallSignatures)) {
                 val needsApproval = when {
                     toggles.noShellWithoutApproval -> true
                     safetyMode.equals("CAREFUL", ignoreCase = true) -> true
@@ -228,7 +283,7 @@ class HookEngine(
         repeatCount: Int
     ): PostToolResult {
         // 1. Secret redaction
-        var sanitized = SECRET_REGEX.replace(rawOutput) { "[REDACTED_SECRET]" }
+        var sanitized = redactSecrets(rawOutput)
 
         // 2. ThreatScanner inspection on untrusted tool output
         val threatFinding = ThreatScanner.scanText(sanitized, ThreatScanner.Scope.CONTEXT)
@@ -259,10 +314,18 @@ class HookEngine(
             }.trim()
         }
 
-        // 4. Loop warning
-        val loopWarning = if (repeatCount >= 2) {
-            "Warning: '$toolName' has been called $repeatCount times with identical arguments. Change approach."
-        } else null
+        // 4. Loop warning (Phase B5: soft violation, does not pause run)
+        val loopWarning = when {
+            repeatCount >= 3 -> {
+                recordViolation(
+                    runId, projectId, taskId, employeeId, "POST_TOOL_USE", "loop_repeat_soft",
+                    "Repeated '$toolName' $repeatCount times with identical arguments.", "WARN"
+                )
+                "You repeated $toolName three times with the same result. Change approach."
+            }
+            repeatCount == 2 -> "Warning: '$toolName' has been called 2 times with identical arguments. Verify if arguments should change."
+            else -> null
+        }
 
         // 5. Audit trail entry
         runCatching {
@@ -297,7 +360,8 @@ class HookEngine(
         userLanguageHint: String?,
         toolsAvailable: Boolean,
         priorNudgeCount: Int,
-        requireFileEvidenceIfFileTask: Boolean = false
+        requireFileEvidenceIfFileTask: Boolean = false,
+        verifierResults: List<VerifierCheckResult> = emptyList()
     ): StopVerdict {
         val missing = mutableListOf<String>()
         val toggles = rulesManager.getToggles()
@@ -389,6 +453,13 @@ class HookEngine(
             }
         }
 
+        // 7. Independent verifier checks (Phase B6 / RC8)
+        for (v in verifierResults) {
+            if (!v.passed) {
+                missing.add("Verifier '${v.verifier}' failed: ${v.detail}")
+            }
+        }
+
         if (missing.isEmpty()) {
             return StopVerdict.Allow
         }
@@ -407,6 +478,26 @@ class HookEngine(
                 missingItems = missing
             )
         }
+    }
+
+    suspend fun evaluateStallWarning(
+        runId: String,
+        projectId: String?,
+        taskId: String?,
+        employeeId: String,
+        todoScopeKey: String,
+        stepsWithoutProgress: Int
+    ): String? {
+        if (stepsWithoutProgress < 6) return null
+        val openTodos = runCatching {
+            agentV5Dao.getTodos(todoScopeKey).filter { it.status == "pending" || it.status == "in_progress" }
+        }.getOrDefault(emptyList())
+        if (openTodos.isEmpty()) return null
+        recordViolation(
+            runId, projectId, taskId, employeeId, "POST_TOOL_USE", "stall_detected_soft",
+            "No new file/state change for $stepsWithoutProgress steps while ${openTodos.size} todo(s) remain.", "WARN"
+        )
+        return "You are not making progress; state the blocker, then try a different approach or call ask_user."
     }
 
     suspend fun getViolationCount(runId: String): Int =

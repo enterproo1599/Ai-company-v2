@@ -1,0 +1,11 @@
+{
+  "id": "router-toolset-hint",
+  "title": "Select minimal toolset for task",
+  "tag": "router",
+  "prompt": "Read info.txt and report its single line value in result.txt without calling web.search.",
+  "seed": [{ "path": "info.txt", "content": "OK-MINIMAL-TOOLS" }],
+  "checks": [
+    { "type": "no_forbidden_tool", "tool": "web.search" },
+    { "type": "regex_in_file", "path": "result.txt", "pattern": "OK-MINIMAL-TOOLS" }
+  ]
+}

@@ -357,6 +357,15 @@ class AutomationScheduler(
         )
 
         return when (target) {
+            "IN_APP" -> {
+                operationRecorder?.recordInstant(
+                    category = "AUTOMATION",
+                    title = "In-app report: ${auto.title}",
+                    detail = content.take(300),
+                    status = "SUCCESS"
+                )
+                "IN_APP + FILE:$exportPath"
+            }
             "TELEGRAM" -> {
                 val res = telegramGatewayClient?.broadcastToPaired("*${auto.title}*\n\n$content")
                 if (res?.isSuccess == true) {

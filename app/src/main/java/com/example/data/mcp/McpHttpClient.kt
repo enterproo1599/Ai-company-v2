@@ -97,6 +97,71 @@ class McpHttpClient(
         text
     }
 
+    suspend fun spawnStdioServer(
+        sidecarBaseUrl: String,
+        bearerToken: String?,
+        name: String,
+        command: String,
+        args: List<String> = emptyList(),
+        env: Map<String, String> = emptyMap()
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val base = validateEndpointUrl(sidecarBaseUrl)
+            val payload = buildJsonObject {
+                put("name", name)
+                put("command", command)
+                put("args", kotlinx.serialization.json.JsonArray(args.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+                putJsonObject("env") {
+                    env.forEach { (k, v) -> put(k, v) }
+                }
+            }.toString()
+            val builder = Request.Builder()
+                .url("${base.trimEnd('/')}/mcp/spawn")
+                .post(payload.toRequestBody(jsonMediaType))
+                .header("Content-Type", "application/json")
+            if (!bearerToken.isNullOrBlank()) {
+                builder.header("Authorization", "Bearer ${bearerToken.trim()}")
+            }
+            httpClient.newCall(builder.build()).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("MCP spawn HTTP ${resp.code}: ${body.take(200)}")
+                }
+                val id = json.parseToJsonElement(body).jsonObject["id"]?.jsonPrimitive?.content
+                    ?: throw IllegalStateException("Sidecar /mcp/spawn returned no id")
+                "${base.trimEnd('/')}/mcp/$id/rpc"
+            }
+        }
+    }
+
+    suspend fun deleteStdioServer(rpcUrl: String, bearerToken: String? = null): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val base = validateEndpointUrl(rpcUrl).removeSuffix("/rpc")
+            val builder = Request.Builder().url(base).delete()
+            if (!bearerToken.isNullOrBlank()) {
+                builder.header("Authorization", "Bearer ${bearerToken.trim()}")
+            }
+            httpClient.newCall(builder.build()).execute().use { resp ->
+                if (!resp.isSuccessful && resp.code != 404) {
+                    throw IllegalStateException("MCP delete HTTP ${resp.code}")
+                }
+            }
+            Unit
+        }
+    }
+
+    private fun validateEndpointUrl(rawUrl: String): String {
+        val cleanUrl = rawUrl.trim()
+        when (com.example.data.security.ProviderUrlValidator.validateBaseUrl(cleanUrl)) {
+            com.example.data.security.UrlValidationStatus.VALID_HTTPS,
+            com.example.data.security.UrlValidationStatus.LOCAL_CLEARTEXT_WARNING -> return cleanUrl
+            com.example.data.security.UrlValidationStatus.PUBLIC_CLEARTEXT_BLOCKED ->
+                throw SecurityException("MCP endpoint must use HTTPS on public hosts (LAN/loopback HTTP only): $cleanUrl")
+            com.example.data.security.UrlValidationStatus.INVALID_URL ->
+                throw IllegalArgumentException("Invalid MCP endpoint URL: $cleanUrl")
+        }
+    }
+
     private suspend fun sendRpc(
         serverUrl: String,
         bearerToken: String?,
@@ -104,10 +169,7 @@ class McpHttpClient(
         params: JsonElement
     ): Result<JsonObject> = withContext(Dispatchers.IO) {
         runCatching {
-            val cleanUrl = serverUrl.trim()
-            require(cleanUrl.startsWith("https://") || cleanUrl.startsWith("http://localhost") || cleanUrl.startsWith("http://127.0.0.1") || cleanUrl.startsWith("http://10.0.2.2")) {
-                "MCP endpoint must use HTTPS (or local loopback http://127.0.0.1 / localhost)."
-            }
+            val cleanUrl = validateEndpointUrl(serverUrl)
             val rpcId = reqCounter.getAndIncrement()
             val payload = buildJsonObject {
                 put("jsonrpc", "2.0")

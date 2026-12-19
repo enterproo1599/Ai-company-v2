@@ -72,15 +72,22 @@ class NotificationHelper(
         }
     }
 
-    fun buildExecutionNotification(title: String, detail: String): Notification {
-        return NotificationCompat.Builder(context, CHANNEL_EXECUTION)
+    fun buildExecutionNotification(
+        title: String,
+        detail: String,
+        stopIntent: PendingIntent? = null
+    ): Notification {
+        val builder = NotificationCompat.Builder(context, CHANNEL_EXECUTION)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(title)
             .setContentText(detail)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(launchAppPendingIntent())
-            .build()
+        if (stopIntent != null) {
+            builder.addAction(0, "Stop", stopIntent)
+        }
+        return builder.build()
     }
 
     fun notifyApprovalNeeded(projectId: String, title: String, detail: String) {
@@ -124,6 +131,15 @@ class NotificationHelper(
             id = ("fgs_timeout_$projectId").hashCode(),
             channelId = CHANNEL_ALERTS,
             title = "Background Execution Handover",
+            detail = detail
+        )
+    }
+
+    fun notifyRuntimeOffline(runId: String, detail: String) {
+        postIfPermitted(
+            id = ("runtime_offline_$runId").hashCode(),
+            channelId = CHANNEL_ALERTS,
+            title = "Runtime offline — Fix / Retry / Continue without runtime",
             detail = detail
         )
     }

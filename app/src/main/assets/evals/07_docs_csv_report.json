@@ -1,0 +1,10 @@
+{
+  "id": "docs-create-csv-report",
+  "title": "Generate CSV deliverable",
+  "tag": "docs",
+  "prompt": "Create products.csv with 10 products (columns: name,category,price) and validate it exists.",
+  "checks": [
+    { "type": "file_exists", "path": "products.csv" },
+    { "type": "regex_in_file", "path": "products.csv", "pattern": "name,category,price" }
+  ]
+}

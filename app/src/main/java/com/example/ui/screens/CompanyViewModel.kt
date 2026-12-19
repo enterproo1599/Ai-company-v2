@@ -277,6 +277,16 @@ class CompanyViewModel(
         }
     }
 
+    fun setHermesTrusted(employeeId: String, trusted: Boolean) {
+        viewModelScope.launch {
+            val current = (uiState.value as? ScreenUiState.Content)?.data?.employees
+                ?.firstOrNull { it.id == employeeId } ?: return@launch
+            organizationRepository.saveEmployee(current.copy(hermesTrusted = trusted), isNew = false)
+                .onSuccess { _events.emit(if (trusted) "Trusted for Hermes" else "Hermes trust revoked") }
+                .onFailure { ex -> _events.emit(ex.message ?: "Failed to update Hermes trust") }
+        }
+    }
+
     fun saveDepartment(department: DepartmentEntity) {
         viewModelScope.launch {
             organizationRepository.saveDepartment(department)

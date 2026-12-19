@@ -1,0 +1,19 @@
+id: evt_1
+event: hermes.run.started
+data: {"run_id":"hrun_01JFAKE9X","session_id":"sess_emp_dev_proj1","model":"hermes-agent"}
+
+id: evt_2
+event: hermes.tool.progress
+data: {"run_id":"hrun_01JFAKE9X","call_id":"tc_101","tool":"terminal","status":"started","arguments":"pytest -q"}
+
+id: evt_3
+event: hermes.tool.progress
+data: {"run_id":"hrun_01JFAKE9X","call_id":"tc_101","tool":"terminal","status":"completed","duration_ms":215,"success":true,"output":"3 passed in 0.14s"}
+
+id: evt_4
+event: hermes.message.delta
+data: {"run_id":"hrun_01JFAKE9X","delta":"All 3 tests passed on Hermes server."}
+
+id: evt_5
+event: hermes.run.completed
+data: {"run_id":"hrun_01JFAKE9X","summary":"All 3 tests passed on Hermes server.","usage":{"prompt_tokens":240,"completion_tokens":45,"cost_usd":0.0012}}

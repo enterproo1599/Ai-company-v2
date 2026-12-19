@@ -34,6 +34,9 @@ jobs:
       - name: Run Unit & Robolectric Tests
         run: ./gradlew testDebugUnitTest --stacktrace
 
+      - name: Run Compliance Gate v2
+        run: ./gradlew :app:verifyCompliance --stacktrace
+
       - name: Build APKs (Debug & Release)
         run: ./gradlew assembleDebug assembleRelease --stacktrace
 

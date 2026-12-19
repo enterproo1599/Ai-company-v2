@@ -1,0 +1,16 @@
+{
+  "id": "long-audit-checklist",
+  "title": "Multi-step audit with checklist updates",
+  "tag": "long",
+  "prompt": "Create a 4-item todo list, inspect files a.txt, b.txt, c.txt, mark todos done, and output totals.txt.",
+  "seed": [
+    { "path": "a.txt", "content": "10" },
+    { "path": "b.txt", "content": "20" },
+    { "path": "c.txt", "content": "30" }
+  ],
+  "maxSteps": 40,
+  "checks": [
+    { "type": "tool_used", "tool": "todo.manage" },
+    { "type": "regex_in_file", "path": "totals.txt", "pattern": "60" }
+  ]
+}
